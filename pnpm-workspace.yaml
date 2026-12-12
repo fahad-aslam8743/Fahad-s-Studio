@@ -1,0 +1,15 @@
+packages:
+  - apps/*
+  - packages/*
+  - services/*
+
+onlyBuiltDependencies:
+  - electron
+  - esbuild
+  - workerd
+
+ignoredBuiltDependencies:
+  - '@google/genai'
+  - electron-winstaller
+  - protobufjs
+  - puppeteer
