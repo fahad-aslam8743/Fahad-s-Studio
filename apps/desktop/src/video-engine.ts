@@ -773,7 +773,7 @@ export function compileTimelineArgs(timeline: Timeline, isPreview = false, encod
   } else if (encoder === 'h264_amf') {
     args.push('-c:v', 'h264_amf', '-quality', 'balanced', '-qp_i', '22', '-qp_p', '24', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', '-shortest');
   } else {
-    args.push('-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-threads', '2', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', '-shortest');
+    args.push('-c:v', 'libx264', '-preset', 'medium', '-crf', '20', '-threads', '2', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', '-shortest');
   }
   return args;
 }
