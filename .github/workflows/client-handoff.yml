@@ -2,7 +2,7 @@
 name: JARVIS Windows Client Handoff
 on:
   push:
-    branches: [client-handoff-windows-android, fix/android-play-protect-release]
+    branches: [main, client-handoff-windows-android, fix/android-play-protect-release]
   workflow_dispatch:
     inputs:
       run_live_acceptance:
