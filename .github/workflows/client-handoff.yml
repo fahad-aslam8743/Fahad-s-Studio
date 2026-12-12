@@ -131,6 +131,7 @@ jobs:
             echo "JARVIS_APP_TOKEN is missing or too short."
             exit 1
           fi
+          npx --yes wrangler@4 deploy --name fahad-s-studio
           printf '%s' "$JARVIS_APP_TOKEN" | npx --yes wrangler@4 secret put APP_TOKEN --name fahad-s-studio
       - name: Run authenticated, non-destructive release smoke checks
         env:
