@@ -1,0 +1,31 @@
+name: Explicit Signed Client Release
+on:
+  release:
+    types: [published]
+permissions:
+  contents: write
+jobs:
+  windows:
+    if: ${{ vars.SIGNED_RELEASE_ENABLED == 'true' }}
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: {version: 10.18.0}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - name: Refuse unsigned release
+        shell: pwsh
+        env:
+          CERT: ${{ secrets.WIN_CSC_LINK }}
+          PASS: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+        run: |
+          if (-not $env:CERT -or -not $env:PASS) { throw 'Windows signing secrets missing' }
+      - run: pnpm install --no-frozen-lockfile
+      - run: pnpm --filter @jarvis/ui build
+      - run: pnpm --filter @jarvis/desktop dist:win:release
+        env:
+          CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'

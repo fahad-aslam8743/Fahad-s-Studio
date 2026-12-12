@@ -1,0 +1,20 @@
+{
+  "name": "jarvis-assistant",
+  "private": true,
+  "version": "0.1.0",
+  "packageManager": "pnpm@10.18.0",
+  "scripts": {
+    "predev": "node scripts/preflight-ports.mjs --clean",
+    "clean:ports": "node scripts/preflight-ports.mjs --clean",
+    "dev": "node scripts/preflight-ports.mjs --clean && concurrently -k -n worker,ui,desktop -c \"yellow.bold,cyan.bold,magenta.bold\" \"pnpm --filter @jarvis/worker dev\" \"pnpm --filter @jarvis/ui dev\" \"pnpm --filter @jarvis/desktop dev\"",
+    "build": "pnpm --filter @jarvis/shared build && pnpm --filter @jarvis/ui build && pnpm --filter @jarvis/desktop build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm --filter @jarvis/ui build && node --experimental-strip-types --test apps/ui/tests/*.test.mjs && pnpm --filter @jarvis/desktop test && pnpm --filter @jarvis/worker test",
+    "doctor": "node scripts/doctor.mjs",
+    "build:desktop": "node scripts/build-desktop.mjs"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1",
+    "typescript": "^5.9.3"
+  }
+}
