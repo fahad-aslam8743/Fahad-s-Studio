@@ -120,6 +120,18 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Synchronize Worker owner token from the protected repository secret
+        working-directory: services/worker
+        env:
+          JARVIS_APP_TOKEN: ${{ secrets.JARVIS_APP_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: "54be6cc8b4c78a417dc4eecb3cd4fc56"
+        run: |
+          if [ -z "$JARVIS_APP_TOKEN" ] || [ "${#JARVIS_APP_TOKEN}" -lt 32 ]; then
+            echo "JARVIS_APP_TOKEN is missing or too short."
+            exit 1
+          fi
+          printf '%s' "$JARVIS_APP_TOKEN" | npx --yes wrangler@4 secret put APP_TOKEN --name fahad-s-studio
       - name: Run authenticated, non-destructive release smoke checks
         env:
           JARVIS_BASE_URL: ${{ vars.JARVIS_BASE_URL }}
