@@ -15,10 +15,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Check out the release candidate branch (not the main branch)
+      - name: Check out the current main release candidate
         uses: actions/checkout@v4
         with:
-          ref: client-handoff-windows-android
+          ref: main
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
