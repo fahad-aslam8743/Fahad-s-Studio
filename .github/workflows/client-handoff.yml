@@ -112,7 +112,7 @@ jobs:
           path: apps/desktop/release/*.exe
           if-no-files-found: error
   live-acceptance:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_live_acceptance }}
+    if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.run_live_acceptance) }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
