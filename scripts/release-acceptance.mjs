@@ -49,8 +49,9 @@ try {
 
 try {
   const r = await request('/personas');
-  const ok = r.response.status === 200 && Array.isArray(r.value) && ['calm', 'energetic', 'romantic'].every(x => r.value.includes(x));
-  record('Owner authentication', ok ? 'PASS' : 'FAIL', ok ? 'Owner token returned expected personas.' : 'Owner token check failed (' + statusText(r.response) + ').');
+  const expectedPersonaIds = ['calm', 'energetic', 'romantic'];
+  const ok = r.response.status === 200 && Array.isArray(r.value) && expectedPersonaIds.every(id => r.value.some(persona => persona && persona.id === id));
+  record('Owner authentication', ok ? 'PASS' : 'FAIL', ok ? 'Owner token authenticated and returned the expected persona records.' : 'Owner authentication/persona response validation failed (' + statusText(r.response) + ').');
 } catch { record('Owner authentication', 'FAIL', 'Could not authenticate the owner token.'); }
 
 // Probe the non-streaming Gemini endpoint separately. This distinguishes a
