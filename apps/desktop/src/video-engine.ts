@@ -765,7 +765,7 @@ export function compileTimelineArgs(timeline: Timeline, isPreview = false, encod
   }
   args.push('-filter_complex', filterParts.join(';'), '-map', `[${finalVTag}]`, '-map', `[${finalATag}]`);
   if (isPreview) {
-    args.push('-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '29', '-threads', '2', '-c:a', 'aac', '-b:a', '96k', '-shortest');
+    args.push('-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '28', '-threads', '2', '-c:a', 'aac', '-b:a', '96k', '-shortest');
   } else if (encoder === 'h264_nvenc') {
     args.push('-c:v', 'h264_nvenc', '-preset', 'p4', '-cq', '23', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', '-shortest');
   } else if (encoder === 'h264_qsv') {
