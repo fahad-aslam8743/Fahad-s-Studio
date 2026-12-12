@@ -51,10 +51,26 @@ test('videoEditSchema validates step types and rejects invalid aspect ratio or d
   assert.equal(valid.steps[3].preset, 'youtube');
 });
 
-test('LocalEngine rejects render with clear actionable message when FFmpeg is not installed', async () => {
+test('LocalEngine reports the correct platform or missing-FFmpeg requirement', async () => {
   const diag = await diagnoseFfmpegEnvironment();
+  if (process.platform !== 'win32') {
+    const engine = new LocalEngine();
+    await assert.rejects(
+      () => engine.render({
+        input: path.resolve('missing-input.mp4'),
+        output: path.resolve('missing-output.mp4'),
+        steps: [{ type: 'aspect', ratio: '16:9' }]
+      }),
+      (err) => {
+        assert.ok(err.message.includes('supported on Windows desktop only'));
+        return true;
+      }
+    );
+    return;
+  }
+
   if (!diag.ffmpegInstalled) {
-    // Create temporary dummy files for input and output directory
+    // Create temporary dummy files for input and output directory.
     const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'jarvis-ve-test-'));
     const inputPath = path.join(tmpDir, 'dummy_input.mp4');
     const outputPath = path.join(tmpDir, 'dummy_output.mp4');
