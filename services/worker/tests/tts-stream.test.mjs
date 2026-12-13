@@ -80,6 +80,7 @@ test('/tts/stream uses language-specific speech metadata and streams Gemini PCM'
     assert.match(part.speechMetadata.style, /Do not pronounce Urdu with English phonology/i);
     assert.deepEqual(requestedBody.generationConfig.responseModalities, ['AUDIO']);
     assert.equal(requestedBody.generationConfig.speechConfig.voiceConfig.voice, 'Puck');
+    assert.equal(requestedBody.generationConfig.speechConfig.languageCode, 'ur');
 
     const output = await res.text();
     assert.match(output, /event: meta/);
@@ -118,6 +119,7 @@ test('/tts/stream detects Pashto and applies Pashto-native pronunciation instruc
     assert.equal(res.status, 200);
     assert.match(requestedPart.speechMetadata.style, /native Pashto/i);
     assert.match(requestedPart.speechMetadata.style, /not with an Urdu or English accent/i);
+    assert.equal(JSON.parse(JSON.stringify(requestedPart)).speechMetadata.style.includes('native Pashto'), true);
     assert.match(await res.text(), /"language":"ps"/);
   } finally {
     globalThis.fetch = oldFetch;
@@ -264,6 +266,7 @@ test('unary /tts uses the current Gemini GenerateContent API and language accent
     assert.match(capturedUrl, /gemini-3\.8-flash-tts:generateContent/);
     assert.equal(capturedBody.contents[0].parts[0].text, 'नमस्ते');
     assert.match(capturedBody.contents[0].parts[0].speechMetadata.style, /native Hindi accent/i);
+    assert.equal(capturedBody.generationConfig.speechConfig.languageCode, 'hi-IN');
     const data = await res.json();
     assert.equal(data.pcm, audio);
     assert.equal(data.language, 'hi');
