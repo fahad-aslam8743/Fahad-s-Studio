@@ -395,19 +395,6 @@ export default function Home() {
     return 'en';
   }
 
-  function hasLocalVoiceForLanguage(langCode: string): boolean {
-    if (!langCode || langCode === 'en') return true;
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return false;
-    const voices = window.speechSynthesis.getVoices();
-    if (!voices || voices.length === 0) return false;
-    const lowerCode = langCode.toLowerCase();
-    if (lowerCode === 'ur' || lowerCode === 'ur-latn' || lowerCode === 'ur-latn-en') {
-      return voices.some(v => v.lang.toLowerCase().startsWith('ur'));
-    }
-    const prefix = lowerCode.split('-')[0];
-    return voices.some(v => v.lang.toLowerCase().startsWith(prefix));
-  }
-
   function shouldRouteToCloudTts(spokenLang: string): boolean {
     if (voiceMode === 'cloud') return true;
     // Use Gemini's language/accent-controlled voice for every non-English turn.
