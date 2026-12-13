@@ -293,7 +293,9 @@ export default function Home() {
         const savedApiUrl = localStorage.getItem('jarvis_api_url');
         const savedToken = sessionStorage.getItem('jarvis_token');
         try { localStorage.removeItem('jarvis_token'); } catch {}
-        setApiUrl(savedApiUrl || 'https://fahad-s-studio.notxfahad.workers.dev');
+        const cloudApiUrl = 'https://fahad-s-studio.notxfahad.workers.dev';
+        const browserApiUrl = savedApiUrl && /^https:\/\//i.test(savedApiUrl) ? savedApiUrl : cloudApiUrl;
+        setApiUrl(browserApiUrl);
         if (savedToken) setToken(savedToken);
         setShowSetup(false);
       } else {
