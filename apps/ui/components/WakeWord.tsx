@@ -1,9 +1,26 @@
 'use client';
-import {useEffect, useRef, useState} from 'react';
-import {WakePhraseDetector, type WakeDetectorState} from '../lib/offline-wake-detector';
+
+import {useCallback, useEffect, useRef, useState} from 'react';
+
+type WakeState = 'initializing' | 'listening' | 'capturing' | 'suspended' | 'disabled' | 'unavailable';
+
+type NativeWakeBridge = {
+  wakeStart?: (options?: {threshold?: number}) => Promise<any>;
+  wakePause?: () => Promise<any>;
+  wakeResume?: () => Promise<any>;
+  wakeSetThreshold?: (threshold: number) => Promise<any>;
+  wakeStop?: () => Promise<any>;
+  wakeStatus?: () => Promise<{running?: boolean; starting?: boolean}>;
+  wakeInstall?: () => Promise<{success: boolean; error?: string}>;
+  onWakeEvent?: (handler: (event: any) => void) => () => void;
+};
+
+function nativeThreshold(sensitivity: number): number {
+  const value = Math.min(0.9, Math.max(0.1, sensitivity));
+  return Math.max(0.45, Math.min(0.95, 0.85 - ((value - 0.1) / 0.8) * 0.4));
+}
 
 export default function WakeWord({
-  onCommand,
   onCommandAudio,
   onGreeting,
   currentPhrase = 'Hey Jarvis',
@@ -20,414 +37,328 @@ export default function WakeWord({
   paused?: boolean;
   lastAssistantUtterance?: string;
 }) {
-  const [state, setState] = useState<WakeDetectorState>('disabled');
+  const [state, setState] = useState<WakeState>('initializing');
   const [problem, setProblem] = useState('');
-  const [phrase, setPhrase] = useState(currentPhrase);
-  const [sensitivityVal, setSensitivityVal] = useState<number>(0.50);
-  const [cooldownVal, setCooldownVal] = useState<number>(2500);
-  const [isMuted, setIsMuted] = useState(false);
-  const [showConfig, setShowConfig] = useState(false);
+  const [sensitivity, setSensitivity] = useState(0.5);
+  const [muted, setMuted] = useState(false);
   const [installing, setInstalling] = useState(false);
+  const [showConfig, setShowConfig] = useState(false);
+  const nativeRef = useRef<NativeWakeBridge | null>(null);
+  const greetingRef = useRef(onGreeting);
+  const audioHandlerRef = useRef(onCommandAudio);
+  const pausedRef = useRef(paused);
+  const mutedRef = useRef(muted);
+  const capturingRef = useRef(false);
+  const intentionalStopRef = useRef(false);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const audioContextRef = useRef<AudioContext | null>(null);
+  const captureTimerRef = useRef<number | null>(null);
+  const vadTimerRef = useRef<number | null>(null);
+  const stopCaptureRef = useRef<() => void>(() => {});
 
-  const detectorRef = useRef<WakePhraseDetector | null>(null);
-  const commandRef = useRef(onCommand);
-  const commandAudioRef = useRef(onCommandAudio);
-  const greetRef = useRef(onGreeting);
+  greetingRef.current = onGreeting;
+  audioHandlerRef.current = onCommandAudio;
+  pausedRef.current = paused;
+  mutedRef.current = muted;
 
-  commandRef.current = onCommand;
-  commandAudioRef.current = onCommandAudio;
-  greetRef.current = onGreeting;
+  const startCommandCapture = useCallback(async () => {
+    const bridge = nativeRef.current;
+    if (capturingRef.current || mutedRef.current) return;
+    capturingRef.current = true;
+    setState('capturing');
+    setProblem('');
+    void bridge?.wakePause?.();
 
-  // Auto-start listener on mount for zero-click "always listening" experience
-  useEffect(() => {
-    const hasLocalDesktopWake = Boolean((window as any).jarvis?.wakeStart || (window as any).irfan?.wakeStart);
-    let savedPhrase = hasLocalDesktopWake ? 'Hey Jarvis' : currentPhrase;
-    let savedSens = 0.50;
-    let savedCooldown = 2500;
+    let stream: MediaStream | null = null;
+    let context: AudioContext | null = null;
     try {
-      const saved = localStorage.getItem('jarvis_wake_phrase') || localStorage.getItem('irfan_wake_phrase');
-      if (saved && !hasLocalDesktopWake) {
-        savedPhrase = saved;
-        setPhrase(saved);
-        onPhraseChange?.(saved);
+      if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+        throw new Error('This Windows installation does not expose microphone recording. Check Windows microphone privacy permissions.');
       }
-      const sens = localStorage.getItem('jarvis_wake_sensitivity');
-      if (sens) {
-        const parsedSens = parseFloat(sens);
-        if (!isNaN(parsedSens)) {
-          savedSens = parsedSens;
-          setSensitivityVal(parsedSens);
-        }
-      }
-      const cd = localStorage.getItem('jarvis_wake_cooldown');
-      if (cd) {
-        const parsedCd = parseInt(cd, 10);
-        if (!isNaN(parsedCd)) {
-          savedCooldown = parsedCd;
-          setCooldownVal(parsedCd);
-        }
-      }
-    } catch {}
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: {echoCancellation: true, noiseSuppression: true, autoGainControl: true}
+      });
+      streamRef.current = stream;
 
-    const detector = new WakePhraseDetector({
-      wakePhrase: savedPhrase,
-      sensitivity: savedSens,
-      cooldownMs: savedCooldown,
-      onWakeDetected: (_detectedPhrase, startCapture, opts) => {
-        greetRef.current(startCapture, opts);
-      },
-      onCommandCaptured: (audioBlob) => {
-        if (commandAudioRef.current) {
-          commandAudioRef.current(audioBlob);
-        }
-      },
-      onCommandText: (text) => {
-        commandRef.current(text);
-      },
-      onStateChange: (s) => setState(s),
-      onError: (err) => {
-        setProblem(err);
-        setState('unavailable');
+      const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+        ? 'audio/webm;codecs=opus'
+        : MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '';
+      const recorder = mimeType ? new MediaRecorder(stream, {mimeType}) : new MediaRecorder(stream);
+      recorderRef.current = recorder;
+      const chunks: BlobPart[] = [];
+      let speechDetected = false;
+      let lastVoiceAt = 0;
+      const startedAt = Date.now();
+
+      try {
+        context = new AudioContext();
+        audioContextRef.current = context;
+        await context.resume();
+        const source = context.createMediaStreamSource(stream);
+        const analyser = context.createAnalyser();
+        analyser.fftSize = 512;
+        source.connect(analyser);
+        const samples = new Float32Array(analyser.fftSize);
+        vadTimerRef.current = window.setInterval(() => {
+          if (!recorderRef.current || recorderRef.current.state === 'inactive') return;
+          analyser.getFloatTimeDomainData(samples);
+          let sum = 0;
+          for (let i = 0; i < samples.length; i++) sum += samples[i] * samples[i];
+          const rms = Math.sqrt(sum / samples.length);
+          const now = Date.now();
+          if (rms > 0.022) {
+            speechDetected = true;
+            lastVoiceAt = now;
+          }
+          if ((speechDetected && now - lastVoiceAt > 1300 && now - startedAt > 700) || now - startedAt > 15000) {
+            stopCaptureRef.current();
+          }
+        }, 120);
+      } catch {
+        // The hard 15-second cap remains active if the browser audio analyser is unavailable.
       }
-    });
-    detectorRef.current = detector;
 
-    void detector.start();
+      recorder.ondataavailable = event => {
+        if (event.data?.size) chunks.push(event.data);
+      };
+      recorder.onerror = () => {
+        setProblem('Microphone recording failed. Check Windows microphone permissions and the selected input device.');
+        stopCaptureRef.current();
+      };
+      recorder.onstop = () => {
+        if (captureTimerRef.current !== null) window.clearTimeout(captureTimerRef.current);
+        if (vadTimerRef.current !== null) window.clearInterval(vadTimerRef.current);
+        captureTimerRef.current = null;
+        vadTimerRef.current = null;
+        stream?.getTracks().forEach(track => track.stop());
+        if (context && context.state !== 'closed') void context.close();
+        recorderRef.current = null;
+        streamRef.current = null;
+        audioContextRef.current = null;
+        capturingRef.current = false;
 
-    return () => {
-      detector.stop();
-      detectorRef.current = null;
-    };
+        const blob = new Blob(chunks, {type: recorder.mimeType || 'audio/webm'});
+        if (blob.size > 700) {
+          audioHandlerRef.current?.(blob);
+        } else {
+          setProblem('I did not hear a command. Say “Hey Jarvis” and speak after the acknowledgement.');
+        }
+        if (!pausedRef.current && !mutedRef.current) {
+          window.setTimeout(() => void bridge?.wakeResume?.(), 900);
+        } else {
+          setState('suspended');
+        }
+      };
+
+      recorder.start(200);
+      captureTimerRef.current = window.setTimeout(() => stopCaptureRef.current(), 15000);
+      stopCaptureRef.current = () => {
+        const active = recorderRef.current;
+        if (active && active.state !== 'inactive') {
+          try { active.stop(); } catch {}
+        }
+      };
+    } catch (error: any) {
+      capturingRef.current = false;
+      stream?.getTracks().forEach(track => track.stop());
+      if (context && context.state !== 'closed') void context.close();
+      streamRef.current = null;
+      audioContextRef.current = null;
+      setState(pausedRef.current || mutedRef.current ? 'suspended' : 'listening');
+      setProblem(String(error?.message || error));
+      if (!pausedRef.current && !mutedRef.current) void bridge?.wakeResume?.();
+    }
   }, []);
 
-  // Prime Echo Shield Layer 4 whenever JARVIS completes an utterance
   useEffect(() => {
-    if (lastAssistantUtterance && detectorRef.current) {
-      detectorRef.current.recordAssistantUtterance(lastAssistantUtterance);
+    const bridge = ((window as any).jarvis || (window as any).irfan) as NativeWakeBridge | undefined;
+    if (!bridge?.wakeStart || !bridge?.wakeStatus || !bridge?.onWakeEvent) {
+      setState('unavailable');
+      setProblem('Native wake-word service is available only in the installed Windows desktop app.');
+      return;
     }
-  }, [lastAssistantUtterance]);
 
-  // Suspend/resume detector based on speech playback (Echo Prevention Layers 1 & 2)
-  useEffect(() => {
-    if (!detectorRef.current) return;
-    if (paused) {
-      detectorRef.current.suspend();
-    } else {
-      detectorRef.current.resumeWithGrace(1200);
-    }
-  }, [paused]);
-
-  function updatePhrase(newPhrase: string) {
-    const hasLocalDesktopWake = typeof window !== 'undefined' && Boolean((window as any).jarvis?.wakeStart || (window as any).irfan?.wakeStart);
-    const clean = hasLocalDesktopWake ? 'Hey Jarvis' : newPhrase.slice(0, 50);
-    setPhrase(clean);
+    nativeRef.current = bridge;
+    let active = true;
     try {
-      localStorage.setItem('jarvis_wake_phrase', clean);
-      localStorage.setItem('irfan_wake_phrase', clean);
+      const saved = localStorage.getItem('jarvis_wake_sensitivity');
+      if (saved) {
+        const value = Number(saved);
+        if (Number.isFinite(value)) setSensitivity(Math.min(0.9, Math.max(0.1, value)));
+      }
     } catch {}
-    detectorRef.current?.setWakePhrase(clean);
-    onPhraseChange?.(clean);
-  }
 
-  function updateSensitivity(newVal: number) {
-    const clamped = Math.min(0.90, Math.max(0.10, newVal));
-    setSensitivityVal(clamped);
-    try {
-      localStorage.setItem('jarvis_wake_sensitivity', clamped.toString());
-    } catch {}
-    detectorRef.current?.setSensitivity(clamped);
-  }
-
-  function updateCooldown(newMs: number) {
-    const clamped = Math.min(6000, Math.max(800, newMs));
-    setCooldownVal(clamped);
-    try {
-      localStorage.setItem('jarvis_wake_cooldown', clamped.toString());
-    } catch {}
-    detectorRef.current?.setCooldown(clamped);
-  }
-
-  function toggleMute() {
-    const nextMute = !isMuted;
-    setIsMuted(nextMute);
-    detectorRef.current?.setMuted(nextMute);
-  }
-
-  function triggerPushToTalk() {
-    if (!detectorRef.current) return;
-    detectorRef.current.triggerWakeDetected('');
-  }
-
-  function startDetector(customPhrase = phrase, customSens = sensitivityVal, customCd = cooldownVal) {
-    detectorRef.current?.stop();
-    detectorRef.current = null;
-    setProblem('');
-    const detector = new WakePhraseDetector({
-      wakePhrase: customPhrase,
-      sensitivity: customSens,
-      cooldownMs: customCd,
-      onWakeDetected: (_detectedPhrase, startCapture, opts) => {
-        greetRef.current(startCapture, opts);
-      },
-      onCommandCaptured: (audioBlob) => {
-        if (commandAudioRef.current) {
-          commandAudioRef.current(audioBlob);
+    const unsubscribe = bridge.onWakeEvent(event => {
+      if (!active || !event) return;
+      if (event.event === 'ready') {
+        setProblem('');
+        setState(pausedRef.current || mutedRef.current ? 'suspended' : 'listening');
+      } else if (event.event === 'wake') {
+        if (pausedRef.current || mutedRef.current || capturingRef.current) return;
+        void bridge.wakePause?.();
+        greetingRef.current(() => void startCommandCapture(), {immediate: false});
+      } else if (event.event === 'paused') {
+        setState('suspended');
+      } else if (event.event === 'resumed') {
+        if (!capturingRef.current) setState('listening');
+      } else if (event.event === 'restarting') {
+        setState('initializing');
+      } else if (event.event === 'error' || event.event === 'stopped') {
+        if (intentionalStopRef.current && event.event === 'stopped') {
+          setState('disabled');
+          return;
         }
-      },
-      onCommandText: (text) => {
-        commandRef.current(text);
-      },
-      onStateChange: (s) => setState(s),
-      onError: (err) => {
-        setProblem(err);
         setState('unavailable');
+        setProblem(String(event.message || 'The local wake-word service stopped. Install or restart the local engine.'));
       }
     });
-    detectorRef.current = detector;
-    void detector.start();
-  }
 
-  async function handleInstallWakeEngine() {
-    const bridge = (window as any).jarvis || (window as any).irfan;
+    void (async () => {
+      try {
+        const status = await bridge.wakeStatus?.();
+        if (!active) return;
+        if (status?.running || status?.starting) {
+          setState(status.running ? (pausedRef.current || mutedRef.current ? 'suspended' : 'listening') : 'initializing');
+          return;
+        }
+        const result = await bridge.wakeStart?.({threshold: nativeThreshold(sensitivity)});
+        if (!active) return;
+        if (!result?.success) {
+          setState('unavailable');
+          setProblem(String(result?.error || 'JARVIS could not start the local wake service.'));
+        }
+      } catch (error: any) {
+        if (active) {
+          setState('unavailable');
+          setProblem(String(error?.message || error));
+        }
+      }
+    })();
+
+    return () => {
+      active = false;
+      unsubscribe?.();
+      stopCaptureRef.current();
+      void bridge.wakeStop?.();
+      nativeRef.current = null;
+    };
+  }, [startCommandCapture]);
+
+  useEffect(() => {
+    const bridge = nativeRef.current;
+    if (!bridge || capturingRef.current) return;
+    if (paused || muted) {
+      setState('suspended');
+      void bridge.wakePause?.();
+    } else if (state !== 'disabled' && state !== 'unavailable' && state !== 'initializing') {
+      void bridge.wakeResume?.();
+    }
+  }, [paused, muted, state]);
+
+  async function installWakeEngine() {
+    const bridge = nativeRef.current;
     if (!bridge?.wakeInstall || installing) return;
     setInstalling(true);
-    setProblem('Installing local "Hey Jarvis" wake engine (setting up Python 3.11 + wake models)... This may take 1-2 minutes.');
+    setProblem('Installing the local Hey Jarvis model and Python runtime. Windows may ask for permission.');
     try {
-      const res = await bridge.wakeInstall();
-      if (res?.success) {
-        setProblem('');
-        startDetector();
-      } else {
-        setProblem(res?.error || 'Local Python engine setup did not complete. Web Audio hands-free wake detection is active.');
-        startDetector();
-      }
-    } catch (err: any) {
-      setProblem(String(err?.message || err));
-      startDetector();
+      const result = await bridge.wakeInstall();
+      if (!result?.success) throw new Error(result?.error || 'Wake engine installation did not complete.');
+      setProblem('Installed. Starting the microphone wake service…');
+      const started = await bridge.wakeStart?.({threshold: nativeThreshold(sensitivity)});
+      if (!started?.success) throw new Error(started?.error || 'Wake engine did not start.');
+      setState('initializing');
+    } catch (error: any) {
+      setState('unavailable');
+      setProblem(String(error?.message || error));
     } finally {
       setInstalling(false);
     }
   }
 
-  function toggleStart() {
-    if (detectorRef.current && (state === 'listening' || state === 'capturing' || state === 'suspended')) {
-      detectorRef.current.stop();
-      detectorRef.current = null;
+  async function toggleWake() {
+    const bridge = nativeRef.current;
+    if (!bridge) return;
+    if (state === 'listening' || state === 'capturing' || state === 'suspended' || state === 'initializing') {
+      intentionalStopRef.current = true;
+      stopCaptureRef.current();
+      await bridge.wakeStop?.();
       setState('disabled');
     } else {
-      startDetector();
+      intentionalStopRef.current = false;
+      setProblem('');
+      setState('initializing');
+      const result = await bridge.wakeStart?.({threshold: nativeThreshold(sensitivity)});
+      if (!result?.success) {
+        setState('unavailable');
+        setProblem(String(result?.error || 'Wake engine could not start.'));
+      }
     }
   }
 
+  async function toggleMute() {
+    const next = !muted;
+    setMuted(next);
+    if (next) await nativeRef.current?.wakePause?.();
+    else if (!paused) await nativeRef.current?.wakeResume?.();
+  }
+
+  async function updateSensitivity(value: number) {
+    const clamped = Math.min(0.9, Math.max(0.1, value));
+    setSensitivity(clamped);
+    try { localStorage.setItem('jarvis_wake_sensitivity', String(clamped)); } catch {}
+    await nativeRef.current?.wakeSetThreshold?.(nativeThreshold(clamped));
+  }
+
+  function triggerPushToTalk() {
+    if (muted || paused) return;
+    void nativeRef.current?.wakePause?.();
+    greetingRef.current(() => void startCommandCapture(), {immediate: true});
+  }
+
+  void currentPhrase;
+  void onPhraseChange;
+  void lastAssistantUtterance;
+
+  const statusLabel = state === 'listening' ? 'LOCAL · READY'
+    : state === 'capturing' ? 'LISTENING TO COMMAND'
+    : state === 'suspended' ? (muted ? 'MIC MUTED' : 'PAUSED')
+    : state === 'initializing' ? 'STARTING LOCAL MODEL'
+    : state === 'disabled' ? 'WAKE OFF'
+    : 'WAKE SETUP REQUIRED';
+
   return (
-    <div className="space-y-2">
-      <div
-        className={`p-2.5 rounded-lg border transition-all cursor-pointer flex items-center justify-between ${
-          state === 'listening'
-            ? 'bg-emerald-950/30 border-emerald-500/50 text-emerald-300 shadow-[0_0_12px_rgba(16,185,129,0.15)]'
-            : state === 'capturing'
-            ? 'bg-orange-950/40 border-orange-500 text-orange-200 animate-pulse shadow-[0_0_15px_rgba(249,115,22,0.3)]'
-            : state === 'suspended'
-            ? 'bg-cyan-950/20 border-cyan-800 text-cyan-400'
-            : state === 'api_unavailable'
-            ? 'bg-yellow-950/30 border-yellow-700 text-yellow-300'
-            : 'bg-slate-900/40 border-slate-700 text-slate-400'
-        }`}
-        onClick={toggleStart}
-        title="Click to toggle always-listening mode"
-      >
-        <div className="flex items-center gap-2">
-          {state === 'listening' && <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping" />}
-          {state === 'capturing' && <span className="w-2.5 h-2.5 rounded-full bg-orange-400 animate-pulse" />}
-          {state === 'suspended' && <span className="w-2.5 h-2.5 rounded-full bg-cyan-500" />}
-          {state === 'disabled' && <span className="w-2.5 h-2.5 rounded-full bg-slate-600" />}
-          {state === 'api_unavailable' && <span className="w-2.5 h-2.5 rounded-full bg-yellow-500" />}
-          <div className="text-left">
-            <div className="text-xs font-semibold tracking-wide">
-              {isMuted
-                ? 'MICROPHONE MUTED (ALT+M)'
-                : state === 'listening'
-                ? `LOCAL WAKE ENGINE: "HEY JARVIS"`
-                : state === 'capturing'
-                ? 'RECORDING UNTIL SILENCE (VAD)...'
-                : state === 'suspended'
-                ? 'HALF-DUPLEX ECHO SHIELD (SPEAKING)'
-                : state === 'api_unavailable'
-                ? 'WAKE ENGINE UNAVAILABLE'
-                : state === 'unavailable'
-                ? 'LOCAL WAKE ENGINE ERROR'
-                : 'SENSOR MUTED (CLICK TO ARM)'}
-            </div>
-            <div className="text-[10px] opacity-75">
-              {state === 'listening'
-                ? `Sens: ${Math.round(sensitivityVal * 100)}% • Cooldown: ${(cooldownVal / 1000).toFixed(1)}s • Push-to-Talk: Alt+M`
-                : state === 'capturing'
-                ? 'Speaking directive... Silence triggers auto-execute'
-                : state === 'api_unavailable'
-                ? 'Use Push-to-Talk (Alt+M) or text input instead'
-                : state === 'unavailable'
-                ? 'Push-to-Talk (Alt+M) ready • Click Install Wake to setup hands-free mode'
-                : 'Local openWakeWord detection • Audio stays on this PC' }
-            </div>
+    <section className="w-full rounded-xl border border-cyan-700/40 bg-slate-950/70 px-3 py-2 shadow-[0_0_18px_rgba(0,210,255,0.06)]">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className={`h-2.5 w-2.5 rounded-full ${state === 'listening' ? 'bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.9)]' : state === 'capturing' ? 'bg-amber-400 animate-pulse' : state === 'unavailable' ? 'bg-rose-500' : 'bg-cyan-500'}`} />
+          <div className="min-w-0">
+            <div className="text-[10px] font-semibold uppercase tracking-[0.22em] text-cyan-300">Voice Sentinel · Hey Jarvis</div>
+            <div className="text-[10px] text-slate-400">{statusLabel} · Audio wake detection runs locally; command transcription uses your configured JARVIS backend.</div>
           </div>
         </div>
-
-        <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
-          <button
-            type="button"
-            className={`text-[10px] px-2 py-0.5 rounded border transition-colors ${
-              isMuted
-                ? 'bg-rose-950 border-rose-600 text-rose-300'
-                : 'bg-cyan-950/60 hover:bg-cyan-900 border-cyan-700/60 text-cyan-300'
-            }`}
-            onClick={toggleMute}
-            title="Mute/Unmute Microphone (Alt+M)"
-          >
-            {isMuted ? 'Unmute' : 'Mute'}
-          </button>
-          <button
-            type="button"
-            className="text-[10px] px-2 py-0.5 rounded bg-amber-950/60 hover:bg-amber-900 border border-amber-700/60 text-amber-300"
-            onClick={triggerPushToTalk}
-            title="Push-to-Talk Manual Wake"
-          >
-            PTT
-          </button>
-          <button
-            type="button"
-            className="text-[10px] px-2 py-0.5 rounded bg-cyan-950 hover:bg-cyan-900 border border-cyan-700 text-cyan-300"
-            onClick={() => setShowConfig(!showConfig)}
-          >
-            {showConfig ? 'Close' : 'Config'}
-          </button>
+        <div className="flex items-center gap-1.5">
+          {(state === 'unavailable') && (
+            <button type="button" className="btn px-2.5 py-1 text-[10px] border-cyan-500 text-cyan-100" disabled={installing} onClick={() => void installWakeEngine()}>
+              {installing ? 'Installing…' : 'Install wake'}
+            </button>
+          )}
+          <button type="button" className="btn px-2.5 py-1 text-[10px]" onClick={triggerPushToTalk} disabled={muted || paused || state === 'disabled'}>PTT</button>
+          <button type="button" className={`btn px-2.5 py-1 text-[10px] ${muted ? 'border-rose-500 text-rose-200' : ''}`} onClick={() => void toggleMute()}>{muted ? 'Unmute' : 'Mute'}</button>
+          <button type="button" className="btn px-2.5 py-1 text-[10px]" onClick={() => void toggleWake()}>{state === 'disabled' ? 'Arm' : 'Stop'}</button>
+          <button type="button" className="btn px-2.5 py-1 text-[10px]" onClick={() => setShowConfig(v => !v)}>{showConfig ? 'Close' : 'Tune'}</button>
         </div>
       </div>
-
+      {problem && <div role="status" className="mt-2 rounded border border-amber-700/50 bg-amber-950/30 px-2 py-1.5 text-[11px] text-amber-200">{problem}</div>}
       {showConfig && (
-        <div className="p-3 border border-cyan-800/80 rounded-lg bg-cyan-950/80 space-y-3 text-xs">
-          <div className="flex justify-between items-center">
-            <span className="text-cyan-300 font-semibold">Wake-Word Setup</span>
-            <span className="text-emerald-300 text-[10px]">Local wake detection</span>
-            <span className="text-[11px] text-cyan-400 font-mono">Sensitivity: {Math.round(sensitivityVal * 100)}%</span>
-          </div>
-
-          {/* Sensitivity Slider with Presets */}
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <span className="text-[10px] text-slate-400">Strict (0.10)</span>
-              <input
-                type="range"
-                min="0.10"
-                max="0.90"
-                step="0.05"
-                value={sensitivityVal}
-                onChange={(e) => updateSensitivity(parseFloat(e.target.value))}
-                className="w-full h-1.5 bg-cyan-950 rounded-lg appearance-none cursor-pointer accent-cyan-400"
-              />
-              <span className="text-[10px] text-slate-400">Eager (0.90)</span>
-            </div>
-            <div className="flex justify-between items-center pt-1">
-              <div className="flex gap-1">
-                {[
-                  {label: 'Strict (35%)', val: 0.35},
-                  {label: 'Normal (50%)', val: 0.50},
-                  {label: 'High (70%)', val: 0.70}
-                ].map((item) => (
-                  <button
-                    key={item.label}
-                    type="button"
-                    className={`px-1.5 py-0.5 rounded text-[10px] border ${
-                      Math.abs(sensitivityVal - item.val) < 0.04
-                        ? 'bg-cyan-500 text-black font-bold border-cyan-400'
-                        : 'bg-cyan-950 text-cyan-300 border-cyan-800'
-                    }`}
-                    onClick={() => updateSensitivity(item.val)}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
-              <span className="text-[10px] text-slate-400">Default: 50%</span>
-            </div>
-          </div>
-
-          {/* Cooldown Setting */}
-          <div className="flex items-center justify-between pt-1 border-t border-cyan-900/60">
-            <span className="text-cyan-300 text-[11px]">Activation Cooldown:</span>
-            <div className="flex items-center gap-2">
-              <input
-                type="range"
-                min="1000"
-                max="5000"
-                step="250"
-                value={cooldownVal}
-                onChange={(e) => updateCooldown(parseInt(e.target.value, 10))}
-                className="w-24 h-1.5 bg-cyan-950 rounded-lg appearance-none cursor-pointer accent-cyan-400"
-              />
-              <span className="text-[11px] font-mono text-cyan-200">{(cooldownVal / 1000).toFixed(1)}s</span>
-            </div>
-          </div>
-
-          {/* Wake Phrase Input */}
-          <div className="space-y-1 pt-1 border-t border-cyan-900/60">
-            <label className="text-[11px] text-cyan-300">Wake Phrase (local model):</label>
-            <input
-              className="input w-full text-xs py-1"
-              value={phrase}
-              onChange={(e) => updatePhrase(e.target.value)}
-              placeholder="Hey Jarvis (fixed local model)"
-            />
-            <div className="flex flex-wrap gap-1 text-[10px] pt-1">
-              {['Hey Jarvis'].map((preset) => (
-                <button
-                  key={preset}
-                  type="button"
-                  className="px-2 py-0.5 rounded bg-cyan-900 hover:bg-cyan-800 text-cyan-200 border border-cyan-700/50"
-                  onClick={() => updatePhrase(preset)}
-                >
-                  {preset}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {(state === 'api_unavailable' || state === 'unavailable') && (
-            <div className="text-yellow-300 text-[10px] bg-yellow-950/40 p-1.5 rounded border border-yellow-800 flex items-center justify-between gap-2">
-              <span>
-                Local Hey Jarvis engine is not installed yet. Push-to-Talk (Alt+M) and text input remain active.
-              </span>
-              {typeof window !== 'undefined' && Boolean((window as any).jarvis?.wakeInstall || (window as any).irfan?.wakeInstall) && (
-                <button
-                  type="button"
-                  disabled={installing}
-                  onClick={() => void handleInstallWakeEngine()}
-                  className="shrink-0 px-2 py-1 rounded bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-black font-bold"
-                >
-                  {installing ? 'Installing...' : 'Install Local Wake'}
-                </button>
-              )}
-            </div>
-          )}
+        <div className="mt-2 flex flex-wrap items-center gap-3 border-t border-cyan-900/60 pt-2">
+          <label className="flex min-w-[220px] flex-1 items-center gap-2 text-[11px] text-slate-300">
+            Sensitivity <input aria-label="Wake word sensitivity" className="min-w-0 flex-1 accent-cyan-400" type="range" min="0.1" max="0.9" step="0.05" value={sensitivity} onChange={event => void updateSensitivity(Number(event.target.value))} />
+            <strong className="w-10 text-right text-cyan-200">{Math.round(sensitivity * 100)}%</strong>
+          </label>
+          <span className="text-[10px] text-slate-500">Fixed local model: “Hey Jarvis” · 2.5s anti-repeat cooldown</span>
         </div>
       )}
-
-      {problem && (
-        <div role="status" className="text-xs text-amber-300 bg-amber-950/50 p-2 rounded border border-amber-800 flex items-center justify-between gap-2">
-          <span>{problem}</span>
-          {state === 'unavailable' &&
-            typeof window !== 'undefined' &&
-            Boolean((window as any).jarvis?.wakeInstall || (window as any).irfan?.wakeInstall) && (
-              <button
-                type="button"
-                disabled={installing}
-                onClick={() => void handleInstallWakeEngine()}
-                className="shrink-0 text-[11px] px-2.5 py-1 rounded bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-black font-semibold"
-              >
-                {installing ? 'Installing...' : 'Install Local Wake'}
-              </button>
-            )}
-        </div>
-      )}
-    </div>
+    </section>
   );
 }
