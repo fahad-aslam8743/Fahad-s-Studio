@@ -95,14 +95,14 @@ test('/tts/stream uses language-specific speech metadata and streams Gemini PCM'
 
 test('/tts/stream detects Pashto and applies Pashto-native pronunciation instructions', async () => {
   const oldFetch = globalThis.fetch;
-  let requestedPart = null;
+  let requestedBody = null;
   const audio = Buffer.from([4, 3, 2, 1]).toString('base64');
 
   globalThis.fetch = async (url, options = {}) => {
     const value = String(url);
     if (value.includes('jarvis_daily_ai_check')) return new Response('true', {status: 200});
     if (value.includes(':streamGenerateContent')) {
-      requestedPart = JSON.parse(options.body).contents[0].parts[0];
+      requestedBody = JSON.parse(options.body);
       return new Response(sseAudio(audio), {
         status: 200,
         headers: {'content-type': 'text/event-stream'}
@@ -117,9 +117,9 @@ test('/tts/stream detects Pashto and applies Pashto-native pronunciation instruc
       gender: 'male'
     }), ENV);
     assert.equal(res.status, 200);
-    assert.match(requestedPart.speechMetadata.style, /native Pashto/i);
+    assert.match(requestedBody.contents[0].parts[0].speechMetadata.style, /native Pashto/i);
     assert.match(requestedPart.speechMetadata.style, /not with an Urdu or English accent/i);
-    assert.equal(JSON.parse(JSON.stringify(requestedPart)).speechMetadata.style.includes('native Pashto'), true);
+    assert.equal(requestedBody.generationConfig.speechConfig.languageCode, 'ps');
     assert.match(await res.text(), /"language":"ps"/);
   } finally {
     globalThis.fetch = oldFetch;
