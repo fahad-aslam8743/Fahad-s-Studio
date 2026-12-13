@@ -103,13 +103,13 @@ test('Model Config — missing embedding defaults to gemini-embedding-001 (768d)
     GEMINI_FALLBACK_MODEL: 'gemini-2.5-flash-lite',
     GEMINI_EMBED_MODEL: 'gemini-embedding-001',
     GEMINI_STT_MODEL: 'gemini-2.5-flash',
-    GEMINI_TTS_MODEL: 'gemini-2.5-flash-preview-tts'
+    GEMINI_TTS_MODEL: 'gemini-3.8-flash-lite-tts'
   });
   assert.equal(custom.chat, 'gemini-2.5-flash');
   assert.equal(custom.chatFallback, 'gemini-2.5-flash-lite');
   assert.equal(custom.embed, 'gemini-embedding-001');
   assert.equal(custom.stt, 'gemini-2.5-flash');
-  assert.equal(custom.tts, 'gemini-2.5-flash-preview-tts');
+  assert.equal(custom.tts, 'gemini-3.8-flash-lite-tts');
 
   const obsolete = resolveGeminiModels({GEMINI_EMBED_MODEL: 'text-embedding-004'});
   assert.equal(obsolete.embedIsObsolete, true);
