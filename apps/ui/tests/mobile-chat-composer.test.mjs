@@ -23,6 +23,8 @@ test('chat errors are visible beside the composer and wake-word listening is des
   assert.match(hud, /\{error && \(/);
   assert.match(page, /error=\{error\}/);
   assert.match(page, /Boolean\(window\.jarvis \|\| window\.irfan\)/);
+  assert.match(page, /readWithTimeout/);
+  assert.match(page, /Chat stream stopped responding for 35 seconds/);
   assert.ok(page.includes("setApiUrl('https://fahad-s-studio.notxfahad.workers.dev');"));
   const settings = await readFile(new URL('../components/SettingsPanel.tsx', import.meta.url), 'utf8');
   assert.match(settings, /readOnly=\{!native\}/);
