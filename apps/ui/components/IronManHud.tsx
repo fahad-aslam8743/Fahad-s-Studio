@@ -53,7 +53,6 @@ interface IronManHudProps {
   isLocalWorker: boolean;
   pendingTool?: {id: string; tool: string; args: unknown} | null;
   onDecideTool?: (approved: boolean) => void;
-  wakeWordNode?: React.ReactNode;
   onSetVoiceMode?: (m: 'local' | 'cloud') => void;
   onChangePersona?: (p: string) => void;
   onChangeGender?: (g: 'male' | 'female') => void;
@@ -92,7 +91,6 @@ export default function IronManHud({
   isLocalWorker,
   pendingTool,
   onDecideTool,
-  wakeWordNode,
   onSetVoiceMode,
   onChangePersona,
   onChangeGender,
@@ -257,49 +255,6 @@ export default function IronManHud({
             </span>
           </div>
 
-          {/* Wake Word Sensor Node */}
-          {wakeWordNode && (
-            <div className="border-b border-cyan-900/60 pb-3">
-              {wakeWordNode}
-            </div>
-          )}
-
-          {/* Quick Directives */}
-          <div className="space-y-1.5">
-            <span className="text-[11px] font-semibold text-cyan-400/80 uppercase tracking-wider block font-mono">
-              Quick Directives
-            </span>
-            <button
-              className="btn w-full text-xs justify-start py-1.5 text-left"
-              onClick={() => void onSend('Play Kesariya on YouTube')}
-            >
-              ▶ Play Kesariya on YouTube
-            </button>
-            <button
-              className="btn w-full text-xs justify-start py-1.5 text-left"
-              onClick={() => void onSend('Open Calculator')}
-            >
-              🔢 Open Calculator
-            </button>
-            <button
-              className="btn w-full text-xs justify-start py-1.5 text-left"
-              onClick={() => void onSend('What did I miss?')}
-            >
-              🔔 What Did I Miss?
-            </button>
-            <button
-              className="btn w-full text-xs justify-start py-1.5 text-left"
-              onClick={() => void onSend('Open WhatsApp Web')}
-            >
-              💬 Open WhatsApp Web
-            </button>
-            <button
-              className="btn w-full text-xs justify-start py-1.5 text-left"
-              onClick={() => void onSend('Open Gmail')}
-            >
-              ✉️ Open Gmail
-            </button>
-          </div>
 
           {/* Persona & Audio Mode Readout */}
           <div className="space-y-1 text-xs border-t border-cyan-900/60 pt-3 text-cyan-300/80 font-mono">
@@ -617,211 +572,71 @@ export default function IronManHud({
           </form>
         </section>
 
-        {/* Right Side: Subsystem Status Matrix (9 Subsystems) */}
-        <aside className="glass rounded-xl p-4 space-y-4">
+        {/* Compact system controls: live subsystem status is shown by the shell, not fake always-green indicators. */}
+        <aside className="glass rounded-xl p-3 space-y-3">
           <div className="flex items-center justify-between border-b border-cyan-900/60 pb-2">
-            <h2 className="text-cyan-300 font-bold tracking-widest text-xs uppercase font-mono">
-              Subsystem Matrix
-            </h2>
-            <span className="text-[10px] font-mono text-emerald-400 bg-emerald-950/60 border border-emerald-800 px-1.5 py-0.5 rounded">
-              9/9 ACTIVE
-            </span>
+            <h2 className="text-cyan-300 font-bold tracking-[0.18em] text-[11px] uppercase font-mono">Voice controls</h2>
+            <span className="text-[10px] text-cyan-500 font-mono">MARK VII</span>
           </div>
-
-          <div className="space-y-2 font-mono text-xs">
-            {/* 1. Wake Detector */}
-            <div
-              className="p-2 rounded bg-cyan-950/30 border border-cyan-900 hover:border-cyan-600 cursor-pointer transition-colors"
-              onClick={() => onSelectTab('console')}
-            >
-              <div className="flex items-center justify-between mb-0.5">
-                <span className="font-semibold text-cyan-200">1. WAKE DETECTOR</span>
-                <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#10b981]" />
-              </div>
-              <p className="text-[11px] text-cyan-400/80">{statusMatrix.wake.detail}</p>
-            </div>
-
-            {/* 2. STT Engine */}
-            <div className="p-2 rounded bg-cyan-950/30 border border-cyan-900 transition-colors">
-              <div className="flex items-center justify-between mb-0.5">
-                <span className="font-semibold text-cyan-200">2. STT ENGINE</span>
-                <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#10b981]" />
-              </div>
-              <p className="text-[11px] text-cyan-400/80">{statusMatrix.stt.detail}</p>
-            </div>
-
-            {/* 3. TTS Synthesis */}
-            <div
-              className="p-2 rounded bg-cyan-950/30 border border-cyan-900 hover:border-cyan-600 cursor-pointer transition-colors"
-              onClick={() => onSelectTab('personas')}
-            >
-              <div className="flex items-center justify-between mb-0.5">
-                <span className="font-semibold text-cyan-200">3. TTS SYNTHESIS</span>
-                <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#10b981]" />
-              </div>
-              <p className="text-[11px] text-cyan-400/80">{statusMatrix.tts.detail}</p>
-            </div>
-
-            {/* 4. Task Scheduler */}
-            <div
-              className="p-2 rounded bg-cyan-950/30 border border-cyan-900 hover:border-cyan-600 cursor-pointer transition-colors"
-              onClick={() => onSelectTab('scheduler')}
-            >
-              <div className="flex items-center justify-between mb-0.5">
-                <span className="font-semibold text-cyan-200">4. TASK SCHEDULER</span>
-                <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#10b981]" />
-              </div>
-              <p className="text-[11px] text-cyan-400/80">{statusMatrix.scheduler.detail}</p>
-            </div>
-
-            {/* 5. WhatsApp Web */}
-            <div
-              className="p-2 rounded bg-cyan-950/30 border border-cyan-900 hover:border-cyan-600 cursor-pointer transition-colors"
-              onClick={() => onSelectTab('whatsapp')}
-            >
-              <div className="flex items-center justify-between mb-0.5">
-                <span className="font-semibold text-cyan-200">5. WHATSAPP BRIDGE</span>
-                <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#10b981]" />
-              </div>
-              <p className="text-[11px] text-cyan-400/80">{statusMatrix.whatsapp.detail}</p>
-            </div>
-
-            {/* 6. Gmail Sync */}
-            <div
-              className="p-2 rounded bg-cyan-950/30 border border-cyan-900 hover:border-cyan-600 cursor-pointer transition-colors"
-              onClick={() => onSelectTab('email')}
-            >
-              <div className="flex items-center justify-between mb-0.5">
-                <span className="font-semibold text-cyan-200">6. GMAIL CLIENT</span>
-                <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#10b981]" />
-              </div>
-              <p className="text-[11px] text-cyan-400/80">{statusMatrix.gmail.detail}</p>
-            </div>
-
-            {/* 7. FFmpeg Engine */}
-            <div
-              className="p-2 rounded bg-cyan-950/30 border border-cyan-900 hover:border-cyan-600 cursor-pointer transition-colors"
-              onClick={() => onSelectTab('video')}
-            >
-              <div className="flex items-center justify-between mb-0.5">
-                <span className="font-semibold text-cyan-200">7. FFMPEG ENGINE</span>
-                <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#10b981]" />
-              </div>
-              <p className="text-[11px] text-cyan-400/80">{statusMatrix.ffmpeg.detail}</p>
-            </div>
-
-            {/* 8. fal.ai Engine */}
-            <div
-              className="p-2 rounded bg-cyan-950/30 border border-cyan-900 hover:border-cyan-600 cursor-pointer transition-colors"
-              onClick={() => onSelectTab('video')}
-            >
-              <div className="flex items-center justify-between mb-0.5">
-                <span className="font-semibold text-cyan-200">8. FAL.AI ENGINE</span>
-                <span className="w-2 h-2 rounded-full bg-sky-400 shadow-[0_0_8px_#38bdf8]" />
-              </div>
-              <p className="text-[11px] text-cyan-400/80">{statusMatrix.fal.detail}</p>
-            </div>
-
-            {/* 9. Publish Queue */}
-            <div
-              className="p-2 rounded bg-cyan-950/30 border border-cyan-900 hover:border-cyan-600 cursor-pointer transition-colors"
-              onClick={() => onSelectTab('video')}
-            >
-              <div className="flex items-center justify-between mb-0.5">
-                <span className="font-semibold text-cyan-200">9. PUBLISH QUEUE</span>
-                <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#10b981]" />
-              </div>
-              <p className="text-[11px] text-cyan-400/80">{statusMatrix.publishQueue.detail}</p>
-            </div>
-          </div>
-
-          {/* Quick Voice & Persona Configuration */}
-          <div className="space-y-3 border-t border-cyan-900/60 pt-3">
-            <h3 className="text-cyan-300 tracking-widest font-bold text-xs uppercase font-mono">
-              Acoustic Tuning
-            </h3>
-
-            {onSetVoiceMode && (
-              <label className="block text-xs font-semibold text-cyan-300 font-mono">
-                Voice Mode
-                <select
-                  className="input w-full text-xs mt-1"
-                  value={voiceMode}
-                  onChange={e => onSetVoiceMode(e.target.value as 'local' | 'cloud')}
-                >
-                  <option value="local">⚡ Local Windows (&lt;150ms)</option>
-                  <option value="cloud">☁️ Cloud Gemini (High-Fi)</option>
-                </select>
-              </label>
-            )}
-
-            {onChangePersona && (
-              <label className="block text-xs font-semibold text-cyan-300 font-mono">
-                Persona
-                <select
-                  className="input w-full text-xs mt-1"
-                  value={persona}
-                  onChange={e => onChangePersona(e.target.value)}
-                >
-                  <option value="jarvis">JARVIS (EXECUTIVE FORMAL)</option>
-                  <option value="formal">EXECUTIVE FORMAL</option>
-                  <option value="calm">SERENE CALM</option>
-                  <option value="energetic">DYNAMIC ENERGETIC</option>
-                  <option value="witty">WITTY IRON MAN</option>
-                  <option value="romantic">POETIC ROMANTIC</option>
-                  <option value="friendly">FRIENDLY CASUAL</option>
-                  <option value="creative">CREATIVE DIRECTOR</option>
-                </select>
-              </label>
-            )}
-
-            {onChangeGender && (
-              <label className="block text-xs font-semibold text-cyan-300 font-mono">
-                Voice Gender
-                <select
-                  className="input w-full text-xs mt-1"
-                  value={gender}
-                  onChange={e => onChangeGender(e.target.value as 'male' | 'female')}
-                >
-                  <option value="male">MALE (JARVIS / PUCK / FENRIR)</option>
-                  <option value="female">FEMALE (KORE / AOEDE / ZEPHYR)</option>
-                </select>
-              </label>
-            )}
-
-            {onSetLanguage && (
-              <label className="block text-xs font-semibold text-cyan-300 font-mono">
-                Language
-                <select
-                  className="input w-full text-xs mt-1"
-                  value={language}
-                  onChange={e => onSetLanguage(e.target.value)}
-                >
-                  <option value="auto">Auto-Detect (Per-Turn)</option>
-                  <option value="en">English</option>
-                  <option value="ur-latn">Roman Urdu</option>
-                  <option value="ur-latn-en">Mixed Urdu / English</option>
-                  <option value="ur">Urdu (اردو)</option>
-                  <option value="hi">Hindi (हिन्दी)</option>
-                  <option value="es">Spanish</option>
-                  <option value="fr">French</option>
-                </select>
-              </label>
-            )}
-
-            {onSetLow && (
-              <label className="flex gap-2 items-center text-xs text-cyan-300/90 pt-1 cursor-pointer font-mono">
-                <input
-                  type="checkbox"
-                  checked={low}
-                  onChange={e => onSetLow(e.target.checked)}
-                />
-                <span>Low-GPU Mode (Power Saving)</span>
-              </label>
-            )}
-          </div>
-        </aside>
-      </div>
+          {onChangePersona && (
+            <label className="block text-xs font-semibold text-cyan-300 font-mono">
+              Persona
+              <select className="input w-full text-xs mt-1" value={persona} onChange={e => onChangePersona(e.target.value)}>
+                <option value="jarvis">JARVIS · Executive</option>
+                <option value="formal">Executive Formal</option>
+                <option value="calm">Serene Calm</option>
+                <option value="energetic">Dynamic Energetic</option>
+                <option value="witty">Witty Iron Man</option>
+                <option value="romantic">Poetic Romantic</option>
+                <option value="friendly">Friendly Casual</option>
+                <option value="creative">Creative Director</option>
+              </select>
+            </label>
+          )}
+          {onChangeGender && (
+            <label className="block text-xs font-semibold text-cyan-300 font-mono">
+              Voice
+              <select className="input w-full text-xs mt-1" value={gender} onChange={e => onChangeGender(e.target.value as 'male' | 'female')}>
+                <option value="male">JARVIS · Male</option>
+                <option value="female">Female</option>
+              </select>
+            </label>
+          )}
+          {onSetLanguage && (
+            <label className="block text-xs font-semibold text-cyan-300 font-mono">
+              Spoken language
+              <select className="input w-full text-xs mt-1" value={language} onChange={e => onSetLanguage(e.target.value)}>
+                <option value="auto">Auto-detect each turn</option>
+                <option value="en">English</option>
+                <option value="ur-latn">Roman Urdu</option>
+                <option value="ur-latn-en">Mixed Urdu / English</option>
+                <option value="ur">Urdu (اردو)</option>
+                <option value="hi">Hindi (हिन्दी)</option>
+                <option value="ps">Pashto (پښتو)</option>
+                <option value="es">Spanish</option>
+                <option value="fr">French</option>
+              </select>
+            </label>
+          )}
+          {onSetVoiceMode && (
+            <label className="block text-xs font-semibold text-cyan-300 font-mono">
+              Speech engine
+              <select className="input w-full text-xs mt-1" value={voiceMode} onChange={e => onSetVoiceMode(e.target.value as 'local' | 'cloud')}>
+                <option value="local">Local Windows voice</option>
+                <option value="cloud">Cloud neural voice</option>
+              </select>
+            </label>
+          )}
+          {onSetLow && (
+            <label className="flex gap-2 items-center text-xs text-cyan-300/90 pt-1 cursor-pointer font-mono">
+              <input type="checkbox" checked={low} onChange={e => onSetLow(e.target.checked)} />
+              <span>Power-saving mode</span>
+            </label>
+          )}
+          <p className="border-t border-cyan-900/60 pt-2 text-[10px] leading-relaxed text-slate-500">
+            Wake-word status and microphone controls stay visible in the top system bar.
+          </p>
+        </aside>     </div>
     </div>
   );
 }
