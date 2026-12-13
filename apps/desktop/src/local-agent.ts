@@ -120,7 +120,7 @@ export function attachLocalAgent() {
   // ── P5 Video IPC Handlers ──────────────────────────────────────────────────
   registerIpcHandler('video:diagnostics', async () => diagnoseFfmpegEnvironment());
 
-  registerIpcHandler('video:diagnostics', async () => diagnoseFfmpegEnvironment());
+
 
   registerIpcHandler('video:probe', async (_event, {filePath}: {filePath: string}) => {
     return probeMedia(filePath);
