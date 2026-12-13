@@ -290,12 +290,12 @@ export default function Home() {
       if (savedGender === 'male' || savedGender === 'female') setGender(savedGender);
       const hasDesktopBridge = Boolean((window as any).jarvis || (window as any).irfan);
       if (!hasDesktopBridge) {
-        const savedApiUrl = localStorage.getItem('jarvis_api_url');
         const savedToken = sessionStorage.getItem('jarvis_token');
-        try { localStorage.removeItem('jarvis_token'); } catch {}
-        const cloudApiUrl = 'https://fahad-s-studio.notxfahad.workers.dev';
-        const browserApiUrl = savedApiUrl && /^https:\/\//i.test(savedApiUrl) ? savedApiUrl : cloudApiUrl;
-        setApiUrl(browserApiUrl);
+        try {
+          localStorage.removeItem('jarvis_token');
+          localStorage.removeItem('jarvis_api_url');
+        } catch {}
+        setApiUrl('https://fahad-s-studio.notxfahad.workers.dev');
         if (savedToken) setToken(savedToken);
         setShowSetup(false);
       } else {
