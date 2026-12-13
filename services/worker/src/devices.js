@@ -42,7 +42,8 @@ export async function handleDeviceRoute(request,env,url,master,device){
   if(rows.length!==1)return json({error:'Pairing expired, already used or invalid'},409);
   const token=random(48),label=String(b.label||'Android companion').slice(0,80);
   const devices=await db(env,'jarvis_devices','POST','',{label,platform:'android',token_hash:await hashToken(token)});
-  return json({deviceId:devices[0].id,token,backend:'https://fahad-s-studio.notxfahad.workers.dev',note:'Store the token only in Android Keystore; never put it inside WebView JavaScript.'});
+  const backend=String(env.PUBLIC_BACKEND_URL||new URL(request.url).origin).replace(/\/+$/,'');
+  return json({deviceId:devices[0].id,token,backend,note:'Store the token only in Android Keystore; never put it inside WebView JavaScript.'});
  }
  if(!master&&!device)return json({error:'Device not paired'},401);
  if(path==='/devices'&&method==='GET'){
