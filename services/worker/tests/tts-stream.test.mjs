@@ -118,7 +118,7 @@ test('/tts/stream detects Pashto and applies Pashto-native pronunciation instruc
     }), ENV);
     assert.equal(res.status, 200);
     assert.match(requestedBody.contents[0].parts[0].speechMetadata.style, /native Pashto/i);
-    assert.match(requestedBody.contents[0].parts[0].speechMetadata.style, /not with an Urdu or English accent/i);
+    assert.match(requestedBody.contents[0].parts[0].speechMetadata.style, /Do not pronounce Pashto with an Urdu or English accent/i);
     assert.equal(requestedBody.generationConfig.speechConfig.languageCode, 'ps');
     assert.match(await res.text(), /"language":"ps"/);
   } finally {
