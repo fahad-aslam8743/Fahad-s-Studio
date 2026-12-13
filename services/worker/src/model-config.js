@@ -10,9 +10,10 @@ export const GEMINI_DEFAULTS = Object.freeze({
   stt: 'gemini-3.1-flash-lite',
   tts: 'gemini-3.8-flash-tts',
   ttsFallback: 'gemini-3.8-flash-lite-tts',
+  // Gemini 3.1 Flash TTS Preview was retired in November 2026.
+  // Keep fallback on the current Gemini 3.8 TTS model and its supported GenerateContent API.
   ttsGenerateContentFallbacks: Object.freeze([
-    'gemini-3.1-flash-tts-preview',
-    'gemini-2.5-flash-preview-tts'
+    'gemini-3.8-flash-lite-tts'
   ])
 });
 
