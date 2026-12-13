@@ -80,7 +80,7 @@ test('/tts/stream uses language-specific speech metadata and streams Gemini PCM'
     assert.match(part.speechMetadata.style, /Do not pronounce Urdu with English phonology/i);
     assert.deepEqual(requestedBody.generationConfig.responseModalities, ['AUDIO']);
     assert.equal(requestedBody.generationConfig.speechConfig.voiceConfig.voice, 'Fenrir');
-    assert.equal(requestedBody.generationConfig.speechConfig.languageCode, 'ur');
+    assert.equal(requestedBody.generationConfig.speechConfig.languageCode, undefined);
 
     const output = await res.text();
     assert.match(output, /event: meta/);
@@ -119,7 +119,7 @@ test('/tts/stream detects Pashto and applies Pashto-native pronunciation instruc
     assert.equal(res.status, 200);
     assert.match(requestedBody.contents[0].parts[0].speechMetadata.style, /native Pashto/i);
     assert.match(requestedBody.contents[0].parts[0].speechMetadata.style, /Do not pronounce Pashto with an Urdu or English accent/i);
-    assert.equal(requestedBody.generationConfig.speechConfig.languageCode, 'ps');
+    assert.equal(requestedBody.generationConfig.speechConfig.languageCode, undefined);
     assert.match(await res.text(), /"language":"ps"/);
   } finally {
     globalThis.fetch = oldFetch;
