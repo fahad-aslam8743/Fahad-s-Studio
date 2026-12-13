@@ -15,6 +15,7 @@ export const SUPPORTED_LANGUAGES = {
   fr: { name: 'French', nativeName: 'Français', script: 'Latin' },
   de: { name: 'German', nativeName: 'Deutsch', script: 'Latin' },
   ar: { name: 'Arabic', nativeName: 'العربية', script: 'Arabic' },
+  ps: { name: 'Pashto', nativeName: 'پښتو', script: 'Arabic' },
   zh: { name: 'Chinese', nativeName: '中文', script: 'Han' },
   ja: { name: 'Japanese', nativeName: '日本語', script: 'Japanese' },
   ko: { name: 'Korean', nativeName: '한국어', script: 'Hangul' },
@@ -72,6 +73,11 @@ export function detectLanguage(text, pinnedLanguage = null) {
   }
 
   // 1. Script checks
+  // Detect Pashto-specific letters and common vocabulary before the shared Arabic-script check.
+  if (/[ټډړږښګڅځڼ]/u.test(clean) || /(?:پښتو|څنګه|ډېر|مننه|تاسو|زما|ستا|یې|یم|یاست)/u.test(clean)) {
+    return { code: 'ps', name: 'Pashto', isCodeSwitch: false, confidence: 0.98, pinned: false };
+  }
+
   // Arabic Script check (Urdu or Arabic)
   if (/[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]/.test(clean)) {
     // Check Arabic distinct vocabulary (without \b boundary since Arabic is non-ASCII)
@@ -276,6 +282,31 @@ export function getVoiceFor(language, gender = 'male', tone = 'formal') {
   return VOICE_MATRIX[g][t] || (g === 'male' ? 'Puck' : 'Kore');
 }
 
+export function getTtsStyleFor(language = 'en', tone = 'formal') {
+  const languageStyles = {
+    ur: 'Speak in a natural native Pakistani Urdu accent with authentic Urdu phonetics, vowels, consonants, rhythm, and intonation. Do not pronounce Urdu with English phonology.',
+    'ur-latn': 'Treat the Latin-script transcript as Roman Urdu. Read it as naturally spoken Pakistani Urdu, not as English, with authentic Urdu phonetics and rhythm.',
+    'ur-latn-en': 'Use natural Pakistani bilingual code-switching: pronounce Urdu phrases with native Pakistani Urdu phonetics and English phrases naturally in English. Switch smoothly without an English accent on Urdu words.',
+    hi: 'Speak in a natural native Hindi accent with standard Hindi phonetics, rhythm, and intonation. Do not pronounce Hindi with English phonology.',
+    ps: 'Speak in fluent native Pashto with Pashto pronunciation, phonetics, rhythm, and intonation. Do not pronounce Pashto with an Urdu or English accent.',
+    ar: 'Speak in natural fluent Arabic pronunciation and rhythm, not with English phonology.',
+    es: 'Speak in natural fluent Spanish pronunciation and rhythm.',
+    fr: 'Speak in natural fluent French pronunciation and rhythm.',
+    de: 'Speak in natural fluent German pronunciation and rhythm.',
+    en: 'Speak in clear natural English pronunciation and rhythm.'
+  };
+  const delivery = {
+    calm: 'Use a calm, measured, conversational delivery.',
+    energetic: 'Use an upbeat, lively conversational delivery without rushing.',
+    witty: 'Use a natural, lightly witty conversational delivery.',
+    romantic: 'Use a warm, gentle, expressive delivery.',
+    formal: 'Use a clear, composed, professional conversational delivery.'
+  };
+  const base = languageStyles[language] ||
+    `Speak with natural native ${SUPPORTED_LANGUAGES[language]?.name || language} pronunciation and rhythm; do not use an English accent unless the language is English.`;
+  return `${base} ${delivery[tone] || delivery.formal} Speak only the supplied transcript; do not translate, add, or omit words.`;
+}
+
 export function getSpeakingRateFor(tone = 'formal') {
   const t = String(tone || '').toLowerCase();
   switch (t) {
@@ -436,6 +467,8 @@ export function buildLanguageInstruction(detectedLangCode, pinnedLangCode = null
       return ' The user is code-switching between English and Urdu (Roman Urdu). You MUST reply in the EXACT SAME code-switching style. Naturally blend conversational English and Roman Urdu in Latin script just as bilingual speakers converse (e.g., "Bilkul, main Chrome open karke check kar leta hoon"). Do NOT force pure English or pure Urdu.';
     case 'ur':
       return ' The user is speaking Urdu. Respond in Urdu in standard Nastaliq/Arabic script.';
+    case 'ps':
+      return ' The user is speaking Pashto. Respond naturally in Pashto using Pashto script and fluent native Pashto phrasing. Do not switch to Urdu unless the user does.';
     case 'hi':
       return ' The user is speaking Hindi. Respond in Hindi in Devanagari script.';
     case 'es':
