@@ -410,9 +410,9 @@ export default function Home() {
 
   function shouldRouteToCloudTts(spokenLang: string): boolean {
     if (voiceMode === 'cloud') return true;
-    if (spokenLang !== 'en' && (token || mobilePaired) && !hasLocalVoiceForLanguage(spokenLang)) {
-      return true;
-    }
+    // Use Gemini's language/accent-controlled voice for every non-English turn.
+    // Device speech packs can read Urdu/Hindi text with an English or mismatched accent.
+    if (spokenLang !== 'en' && (token || mobilePaired)) return true;
     return false;
   }
 
