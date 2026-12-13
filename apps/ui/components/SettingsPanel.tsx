@@ -48,8 +48,9 @@ export default function SettingsPanel({
         setTimeout(() => setSaveStatus(''), 4000);
       } else {
         localStorage.setItem('jarvis_api_url', apiUrl);
-        localStorage.setItem('jarvis_token', token);
-        setSaveStatus('✓ Saved to browser storage');
+        if (token.trim()) sessionStorage.setItem('jarvis_token', token);
+        else sessionStorage.removeItem('jarvis_token');
+        setSaveStatus('✓ Saved for this browser session');
         setTimeout(() => setSaveStatus(''), 4000);
       }
     } catch (e: any) {
@@ -117,7 +118,7 @@ export default function SettingsPanel({
           />
         </label>
         <label className="block text-xs font-semibold text-cyan-300">
-          {native ? 'API Access Token (Windows Encrypted)' : 'API Access Token (saved in this browser)'}
+          {native ? 'API Access Token (Windows Encrypted)' : 'API Access Token (this browser session)'}
           <input
             type="password"
             className="input block w-full mt-1 font-mono text-xs"
@@ -141,7 +142,7 @@ export default function SettingsPanel({
             type="button"
             className="btn text-xs border-red-800 text-red-300"
             onClick={() => {
-              try { localStorage.removeItem('jarvis_token'); } catch {}
+              try { sessionStorage.removeItem('jarvis_token'); } catch {}
               setToken('');
               setSaveStatus('Browser token cleared');
             }}
