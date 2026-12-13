@@ -8,6 +8,7 @@ type Native = {
   videoDecide: (id: string, approved: boolean) => Promise<any>;
   videoProbe?: (filePath: string) => Promise<any>;
   videoProxy?: (inputPath: string, outputPath: string, targetHeight?: number) => Promise<any>;
+  videoDiagnostics?: () => Promise<any>;
   videoHardwareEncoders?: () => Promise<any>;
   videoHonestLimitations?: () => Promise<any>;
   videoAutoDraft?: (options: unknown) => Promise<any>;
