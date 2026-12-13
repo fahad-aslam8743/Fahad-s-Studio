@@ -7,6 +7,7 @@ import {
   getVoiceFor,
   getSpeakingRateFor,
   getTtsStyleFor,
+  getTtsLanguageCode,
   buildLanguageInstruction,
   VOICE_MATRIX,
   PERSONAS,
@@ -105,6 +106,11 @@ test('TTS pronunciation style follows Urdu, Roman Urdu, Hindi, Pashto, and Engli
   assert.match(getTtsStyleFor('hi'), /native Hindi accent/i);
   assert.match(getTtsStyleFor('ps'), /native Pashto/i);
   assert.match(getTtsStyleFor('en'), /natural English pronunciation/i);
+  assert.equal(getTtsLanguageCode('ur'), 'ur');
+  assert.equal(getTtsLanguageCode('ur-latn'), 'ur');
+  assert.equal(getTtsLanguageCode('hi'), 'hi-IN');
+  assert.equal(getTtsLanguageCode('ps'), 'ps');
+  assert.equal(getTtsLanguageCode('ur-latn-en'), null);
 });
 
 test('Multidimensional Voice Matrix (language x gender x tone)', () => {
