@@ -8,6 +8,7 @@ type Native = {
   videoDecide: (id: string, approved: boolean) => Promise<any>;
   videoProbe?: (filePath: string) => Promise<any>;
   videoProxy?: (inputPath: string, outputPath: string, targetHeight?: number) => Promise<any>;
+  videoDiagnostics?: () => Promise<any>;
   videoHardwareEncoders?: () => Promise<any>;
   videoHonestLimitations?: () => Promise<any>;
   videoAutoDraft?: (options: unknown) => Promise<any>;
@@ -158,6 +159,8 @@ export default function VideoPanel({
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [localProgress, setLocalProgress] = useState<any>(null);
+  const [ffmpegDiagnostics, setFfmpegDiagnostics] = useState<any>(null);
+  const [ffmpegApproval, setFfmpegApproval] = useState<any>(null);
 
   // ── Social Publishing & Scheduled Queue States ──────────────────────────────
   const [showPubReqs, setShowPubReqs] = useState(false);
@@ -209,23 +212,35 @@ export default function VideoPanel({
   // Listen to local FFmpeg progress events via IPC
   useEffect(() => native?.onVideoProgress?.(setLocalProgress), [native]);
 
-  // Query hardware encoders on load
+  // Read the real local FFmpeg/FFprobe installation and actual encoder list.
   useEffect(() => {
     let active = true;
-    if (native?.videoHardwareEncoders) {
-      native.videoHardwareEncoders().then((info: any) => {
-        if (active && info) {
-          setHwEncoder(info.selectedEncoder ? `${info.selectedEncoder.toUpperCase()} (Hardware Accelerated)` : 'libx264 (CPU)');
+    const load = async () => {
+      if (!native?.videoDiagnostics) {
+        if (active) {
+          setFfmpegDiagnostics(null);
+          setHwEncoder('Available in the installed Windows app');
         }
-      }).catch(() => {
-        if (active) setHwEncoder('libx264 (CPU Standard)');
-      });
-    } else {
-      setHwEncoder('libx264 (CPU Standard)');
-    }
-    return () => {
-      active = false;
+        return;
+      }
+      try {
+        const info = await native.videoDiagnostics();
+        if (!active) return;
+        setFfmpegDiagnostics(info);
+        const selected = info?.hardwareEncoders?.selectedEncoder;
+        setHwEncoder(selected
+          ? `${String(selected).toUpperCase()} (detected; render fallback enabled)`
+          : info?.ffmpegInstalled ? 'libx264 CPU fallback' : 'FFmpeg not installed');
+      } catch (err: any) {
+        if (active) {
+          setFfmpegDiagnostics(null);
+          setHwEncoder('Diagnostics unavailable');
+          setError('FFmpeg diagnostics: ' + String(err?.message || err));
+        }
+      }
     };
+    void load();
+    return () => { active = false; };
   }, [native]);
 
   // Load publisher tokens, settings, and queue
@@ -294,6 +309,43 @@ export default function VideoPanel({
       setError(e?.message || String(e));
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function refreshFfmpegDiagnostics() {
+    if (!native?.videoDiagnostics) {
+      throw new Error('FFmpeg install and verification require the installed Windows desktop app.');
+    }
+    const info = await native.videoDiagnostics();
+    setFfmpegDiagnostics(info);
+    const selected = info?.hardwareEncoders?.selectedEncoder;
+    setHwEncoder(selected
+      ? `${String(selected).toUpperCase()} (detected; CPU fallback enabled)`
+      : info?.ffmpegInstalled ? 'libx264 CPU fallback' : 'FFmpeg not installed');
+    return info;
+  }
+
+  async function requestFfmpegInstall() {
+    if (!native?.videoPropose) throw new Error('Open Video Studio in the installed Windows app to install FFmpeg.');
+    const proposal = await native.videoPropose('install');
+    if (proposal?.status !== 'confirmation_required' || !proposal.id) {
+      throw new Error(proposal?.reason || 'JARVIS could not prepare the FFmpeg installation approval.');
+    }
+    setFfmpegApproval(proposal);
+  }
+
+  async function confirmFfmpegInstall(approved: boolean) {
+    if (!ffmpegApproval?.id || !native?.videoDecide) return;
+    const approval = ffmpegApproval;
+    setFfmpegApproval(null);
+    const result = await native.videoDecide(approval.id, approved);
+    if (!approved) {
+      setFfmpegDiagnostics(null);
+      return;
+    }
+    const info = await refreshFfmpegDiagnostics();
+    if (!info?.ffmpegInstalled || !info?.ffprobeInstalled || !info?.codecs?.h264 || !info?.codecs?.aac) {
+      throw new Error(result?.result?.error || 'Installation ran, but FFmpeg/FFprobe verification did not pass. Reopen JARVIS and press Verify again.');
     }
   }
 
@@ -634,7 +686,7 @@ export default function VideoPanel({
             <div>
               <span className="text-xs text-gray-300 font-semibold">Engine Router: </span>
               <span className={engine === 'local' ? 'text-green-400 text-xs font-bold' : 'text-amber-400 text-xs font-bold'}>
-                {engine === 'local' ? 'FREE LOCAL FFMPEG (Zero API Cost, Unlimited)' : 'PAID FAL AI GENERATIVE (Cloud API)'}
+                {engine === 'local' ? 'FREE LOCAL FFmpeg · Uses your PC resources' : 'OPTIONAL PAID FAL.AI GENERATION'}
               </span>
             </div>
             <div className="flex gap-2">
@@ -652,6 +704,44 @@ export default function VideoPanel({
               </button>
             </div>
           </div>
+
+          <section className="rounded-xl border border-cyan-700/50 bg-slate-950/70 p-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0 space-y-1">
+              <div className="text-[11px] uppercase tracking-[0.2em] text-cyan-400 font-semibold">Local render engine</div>
+              <div className="text-sm text-white font-semibold">
+                {ffmpegDiagnostics?.ffmpegInstalled && ffmpegDiagnostics?.ffprobeInstalled && ffmpegDiagnostics?.codecs?.h264 && ffmpegDiagnostics?.codecs?.aac
+                  ? `Ready · FFmpeg ${ffmpegDiagnostics.ffmpegVersion || 'version detected'}`
+                  : native?.videoDiagnostics ? 'FFmpeg setup required' : 'Available in Windows desktop app'}
+              </div>
+              <div className="text-[11px] text-slate-400">
+                {ffmpegDiagnostics
+                  ? `FFmpeg ${ffmpegDiagnostics.ffmpegInstalled ? 'OK' : 'missing'} · FFprobe ${ffmpegDiagnostics.ffprobeInstalled ? 'OK' : 'missing'} · H.264 ${ffmpegDiagnostics.codecs?.h264 ? 'OK' : 'missing'} · AAC ${ffmpegDiagnostics.codecs?.aac ? 'OK' : 'missing'}`
+                  : 'Checks FFmpeg, FFprobe and export codecs before the first render.'}
+              </div>
+              <div className="text-[11px] text-cyan-200/80">Encoder: {hwEncoder}</div>
+            </div>
+            <div className="flex gap-2 shrink-0">
+              <button type="button" className="btn min-h-9 px-3 text-xs" disabled={!native?.videoDiagnostics || busy} onClick={() => void tryIt(async () => { await refreshFfmpegDiagnostics(); })}>
+                Verify
+              </button>
+              {(!ffmpegDiagnostics?.ffmpegInstalled || !ffmpegDiagnostics?.ffprobeInstalled || !ffmpegDiagnostics?.codecs?.h264 || !ffmpegDiagnostics?.codecs?.aac) && (
+                <button type="button" className="btn min-h-9 px-3 text-xs border-cyan-400 text-cyan-100" disabled={!native?.videoPropose || busy} onClick={() => void tryIt(requestFfmpegInstall)}>
+                  Install FFmpeg
+                </button>
+              )}
+            </div>
+            {ffmpegApproval && (
+              <div role="alert" className="w-full rounded-lg border border-amber-500/50 bg-amber-950/30 p-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs text-amber-100">
+                  <strong>Confirm local installation.</strong> JARVIS will use Windows Package Manager (winget) to install Gyan.FFmpeg, then verify FFmpeg, FFprobe, H.264 and AAC. No administrator rights are requested by JARVIS unless Windows itself requires them.
+                </div>
+                <div className="flex gap-2">
+                  <button type="button" className="btn px-3 py-1.5 text-xs border-amber-400 text-amber-100" disabled={busy} onClick={() => void tryIt(async () => confirmFfmpegInstall(false))}>Cancel</button>
+                  <button type="button" className="btn px-3 py-1.5 text-xs bg-cyan-700 border-cyan-400 text-white" disabled={busy} onClick={() => void tryIt(async () => confirmFfmpegInstall(true))}>Confirm install</button>
+                </div>
+              </div>
+            )}
+          </section>
 
           {/* Honest Technical Limitations Drawer */}
           <div className="bg-cyan-950/30 border border-cyan-800/40 rounded p-3 text-xs">

@@ -34,6 +34,7 @@ const api = Object.freeze({
   videoDecide: (id: string, approved: boolean) => ipcRenderer.invoke('video:decide', {id, approved}),
   videoProbe: (filePath: string) => ipcRenderer.invoke('video:probe', {filePath}),
   videoProxy: (inputPath: string, outputPath: string, targetHeight?: number) => ipcRenderer.invoke('video:proxy', {inputPath, outputPath, targetHeight}),
+  videoDiagnostics: () => ipcRenderer.invoke('video:diagnostics'),
   videoHardwareEncoders: () => ipcRenderer.invoke('video:hardware-encoders'),
   videoHonestLimitations: () => ipcRenderer.invoke('video:honest-limitations'),
   videoAutoDraft: (options: unknown) => ipcRenderer.invoke('video:auto-draft', options),

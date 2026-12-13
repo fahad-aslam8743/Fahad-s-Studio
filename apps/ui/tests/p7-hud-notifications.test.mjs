@@ -94,24 +94,15 @@ describe('P7: Iron Man HUD Directives & Accessibility', () => {
     assert.ok(cssContent.includes('animation-duration: 0.01ms'), 'Animations must be nulled under reduced motion');
   });
 
-  it('verifies IronManHud component has all 9 subsystems defined', () => {
+  it('verifies the simplified HUD avoids fake subsystem states and keeps voice controls discoverable', () => {
     const hudPath = path.resolve(__dirname, '../components/IronManHud.tsx');
     const hudContent = fs.readFileSync(hudPath, 'utf8');
+    const wakePath = path.resolve(__dirname, '../components/WakeWord.tsx');
+    const wakeContent = fs.readFileSync(wakePath, 'utf8');
 
-    const expectedSubsystems = [
-      'WAKE DETECTOR',
-      'STT ENGINE',
-      'TTS SYNTHESIS',
-      'TASK SCHEDULER',
-      'WHATSAPP BRIDGE',
-      'GMAIL CLIENT',
-      'FFMPEG ENGINE',
-      'FAL.AI ENGINE',
-      'PUBLISH QUEUE'
-    ];
-
-    for (const sub of expectedSubsystems) {
-      assert.ok(hudContent.includes(sub), `IronManHud must contain subsystem: ${sub}`);
-    }
-  });
-});
+    assert.ok(hudContent.includes('Voice controls'), 'HUD must expose a compact voice control section');
+    assert.ok(hudContent.includes('Wake-word status and microphone controls stay visible'), 'HUD must direct users to the live wake status');
+    assert.ok(!hudContent.includes('WAKE DETECTOR') && !hudContent.includes('FFMPEG ENGINE'), 'HUD must not display static subsystem indicators as if they were live');
+    assert.ok(wakeContent.includes('wakeStatus') && wakeContent.includes('onWakeEvent'), 'Wake UI must consume native wake service status and lifecycle events');
+    assert.ok(wakeContent.includes('audio/webm') && wakeContent.includes('15000'), 'Wake command capture must be bounded and produce a supported audio recording');
+  });});

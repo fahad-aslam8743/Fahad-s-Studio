@@ -5,6 +5,9 @@ interface SetupWizardProps {
   onComplete: () => void;
   native?: {
     desktopDiagnostics?: () => Promise<any>;
+    videoDiagnostics?: () => Promise<any>;
+    videoPropose?: (kind: string, plan?: unknown) => Promise<any>;
+    videoDecide?: (id: string, approved: boolean) => Promise<any>;
     publishGetTokens?: () => Promise<any>;
     saveSettings?: (apiUrl: string, token: string) => Promise<{status: string}>;
     openExternal?: (url: string) => Promise<void>;
@@ -25,6 +28,10 @@ export default function SetupWizard({onComplete, native}: SetupWizardProps) {
   // Step 3: FFmpeg State
   const [ffmpegStatus, setFfmpegStatus] = useState<'checking' | 'installed' | 'missing'>('checking');
   const [hardwareEncoders, setHardwareEncoders] = useState<string[]>([]);
+  const [ffmpegInfo, setFfmpegInfo] = useState<any>(null);
+  const [ffmpegApproval, setFfmpegApproval] = useState<any>(null);
+  const [ffmpegBusy, setFfmpegBusy] = useState(false);
+  const [ffmpegMessage, setFfmpegMessage] = useState('');
 
   // Step 4: Google OAuth & Gemini State
   const [geminiStatus, setGeminiStatus] = useState<'checking' | 'ready' | 'needs_key'>('checking');
@@ -50,26 +57,39 @@ export default function SetupWizard({onComplete, native}: SetupWizardProps) {
   }, []);
 
   async function runDiagnostics() {
-    if (!native?.desktopDiagnostics) {
-      setFfmpegStatus('installed');
-      setGeminiStatus('ready');
-      setGmailStatus('authorized');
+    if (!native?.desktopDiagnostics || !native?.videoDiagnostics) {
+      setFfmpegStatus('missing');
+      setFfmpegMessage('FFmpeg installation is available in the installed Windows desktop app.');
+      setFfmpegInfo(null);
+      setGeminiStatus('needs_key');
+      setGmailStatus('needs_auth');
       return;
     }
 
     try {
-      const diag = await native.desktopDiagnostics();
-      if (diag.ffmpegAvailable) {
-        setFfmpegStatus('installed');
-        setHardwareEncoders(['NVENC / Hardware Accel', 'libx264 CPU']);
-      } else {
-        setFfmpegStatus('missing');
-      }
-
+      const [diag, video] = await Promise.all([
+        native.desktopDiagnostics(),
+        native.videoDiagnostics()
+      ]);
+      const ready = Boolean(video?.ffmpegInstalled && video?.ffprobeInstalled && video?.codecs?.h264 && video?.codecs?.aac);
+      setFfmpegInfo(video);
+      setFfmpegStatus(ready ? 'installed' : 'missing');
+      setFfmpegMessage(ready
+        ? `FFmpeg ${video.ffmpegVersion || 'detected'} and FFprobe verified. H.264/AAC export encoders available.`
+        : 'FFmpeg setup is incomplete. Install it here and JARVIS will verify both tools and export codecs.');
+      const encoders = video?.hardwareEncoders || {};
+      setHardwareEncoders([
+        ...(encoders.nvenc ? ['NVIDIA NVENC detected'] : []),
+        ...(encoders.qsv ? ['Intel Quick Sync detected'] : []),
+        ...(encoders.amf ? ['AMD AMF detected'] : []),
+        ...(encoders.libx264 ? ['libx264 CPU fallback'] : [])
+      ]);
       setGeminiStatus(diag.encryptedStorage ? 'ready' : 'needs_key');
       setGmailStatus(diag.featureNotes?.gmail ? 'authorized' : 'needs_auth');
-    } catch {
+    } catch (err: any) {
       setFfmpegStatus('missing');
+      setFfmpegMessage(String(err?.message || err));
+      setFfmpegInfo(null);
       setGeminiStatus('needs_key');
     }
 
@@ -83,6 +103,23 @@ export default function SetupWizard({onComplete, native}: SetupWizardProps) {
         });
       } catch {}
     }
+  }
+
+  async function requestFfmpegInstall() {
+    if (!native?.videoPropose) throw new Error('FFmpeg installation requires the installed Windows desktop app.');
+    const proposal = await native.videoPropose('install');
+    if (proposal?.status !== 'confirmation_required' || !proposal.id) {
+      throw new Error(proposal?.reason || 'Could not prepare the FFmpeg installation approval.');
+    }
+    setFfmpegApproval(proposal);
+  }
+
+  async function confirmFfmpegInstall(approved: boolean) {
+    if (!native?.videoDecide || !ffmpegApproval?.id) return;
+    const current = ffmpegApproval;
+    setFfmpegApproval(null);
+    await native.videoDecide(current.id, approved);
+    if (approved) await runDiagnostics();
   }
 
   // Mic test audio analyzer
@@ -275,30 +312,36 @@ export default function SetupWizard({onComplete, native}: SetupWizardProps) {
                   </span>
                 </div>
 
-                {ffmpegStatus === 'missing' && (
-                  <div className="p-3 bg-red-950/30 border border-red-800/80 rounded-lg text-xs space-y-2">
-                    <p className="text-red-200">
-                      FFmpeg was not detected on your Windows PATH. Install it in 1 click using Windows Package Manager (winget):
-                    </p>
-                    <pre className="p-2 bg-black border border-red-900 rounded text-cyan-300 text-[11px] select-all">
-                      winget install Gyan.FFmpeg
-                    </pre>
-                    <button
-                      className="btn text-xs bg-cyan-900 border-cyan-600"
-                      onClick={() => void runDiagnostics()}
-                    >
-                      🔄 Re-check FFmpeg
+                <p className="text-[11px] text-slate-300">{ffmpegMessage}</p>
+                <div className="flex flex-wrap gap-2">
+                  <button className="btn text-xs bg-cyan-900 border-cyan-600" disabled={ffmpegBusy || !native?.videoDiagnostics} onClick={async () => {
+                    setFfmpegBusy(true);
+                    try { await runDiagnostics(); } finally { setFfmpegBusy(false); }
+                  }}>
+                    {ffmpegBusy ? 'Checking…' : 'Verify FFmpeg'}
+                  </button>
+                  {ffmpegStatus !== 'installed' && (
+                    <button className="btn text-xs bg-cyan-700 border-cyan-400 text-white" disabled={ffmpegBusy || !native?.videoPropose} onClick={async () => {
+                      setFfmpegBusy(true);
+                      try { await requestFfmpegInstall(); } catch (err: any) { setFfmpegMessage(String(err?.message || err)); } finally { setFfmpegBusy(false); }
+                    }}>
+                      Install FFmpeg + FFprobe
                     </button>
+                  )}
+                </div>
+                {hardwareEncoders.length > 0 && (
+                  <div className="text-xs text-cyan-300/90 space-y-1">
+                    <div className="text-[11px] text-gray-400">Detected encoders (driver support may still affect render):</div>
+                    <div className="text-emerald-300 text-[11px]">{hardwareEncoders.join(' · ')}</div>
                   </div>
                 )}
-
-                {ffmpegStatus === 'installed' && (
-                  <div className="text-xs text-cyan-300/90 space-y-1">
-                    <div className="text-[11px] text-gray-400">Detected Video Encoders:</div>
-                    <ul className="list-disc pl-4 space-y-0.5 text-emerald-300 text-[11px]">
-                      <li>NVIDIA NVENC / Intel QuickSync / AMD AMF (Hardware Acceleration)</li>
-                      <li>libx264 (High-Quality CPU Fallback)</li>
-                    </ul>
+                {ffmpegApproval && (
+                  <div role="alert" className="p-3 bg-amber-950/40 border border-amber-600/60 rounded-lg text-xs space-y-2">
+                    <p className="text-amber-100">Confirm installation of Gyan.FFmpeg using Windows Package Manager (winget). JARVIS will then verify FFmpeg, FFprobe, H.264 and AAC before marking the engine ready.</p>
+                    <div className="flex gap-2">
+                      <button className="btn text-xs" disabled={ffmpegBusy} onClick={async () => { setFfmpegBusy(true); try { await confirmFfmpegInstall(false); } finally { setFfmpegBusy(false); } }}>Cancel</button>
+                      <button className="btn text-xs bg-cyan-700 border-cyan-400 text-white" disabled={ffmpegBusy} onClick={async () => { setFfmpegBusy(true); try { await confirmFfmpegInstall(true); } catch (err: any) { setFfmpegMessage(String(err?.message || err)); } finally { setFfmpegBusy(false); } }}>Confirm install</button>
+                    </div>
                   </div>
                 )}
               </div>

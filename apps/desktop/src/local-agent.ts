@@ -7,6 +7,7 @@ import {registerIpcHandler} from './ipc-security';
 import {
   LocalEngine,
   installFfmpeg,
+  diagnoseFfmpegEnvironment,
   videoEditSchema,
   probeMedia,
   detectHardwareEncoders,
@@ -117,6 +118,10 @@ export function attachLocalAgent() {
   });
 
   // ── P5 Video IPC Handlers ──────────────────────────────────────────────────
+  registerIpcHandler('video:diagnostics', async () => diagnoseFfmpegEnvironment());
+
+
+
   registerIpcHandler('video:probe', async (_event, {filePath}: {filePath: string}) => {
     return probeMedia(filePath);
   });

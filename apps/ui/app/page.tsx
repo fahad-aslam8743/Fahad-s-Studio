@@ -1642,49 +1642,82 @@ export default function Home() {
             </div>
           )}
 
-          <nav className="flex gap-1.5 flex-wrap">
-            <button className={`btn text-xs ${tab === 'console' ? 'border-cyan-400 text-cyan-200 shadow-[0_0_12px_rgba(0,234,255,0.3)]' : ''}`} onClick={() => setTab('console')}>
-              HUD Console
-            </button>
-            <button className={`btn text-xs ${tab === 'perf' ? 'border-cyan-400 text-cyan-200 shadow-[0_0_12px_rgba(0,234,255,0.3)]' : ''}`} onClick={() => setTab('perf')}>
-              Performance
-            </button>
-            <button className={`btn text-xs ${tab === 'notifs' ? 'border-cyan-400 text-cyan-200 shadow-[0_0_12px_rgba(0,234,255,0.3)]' : ''}`} onClick={() => setTab('notifs')}>
-              Notifications
-            </button>
-            <button className={`btn text-xs ${tab === 'personas' ? 'border-cyan-400 text-cyan-200' : ''}`} onClick={() => setTab('personas')}>
-              Personas
-            </button>
-            <button className={`btn text-xs ${tab === 'scheduler' ? 'border-cyan-400 text-cyan-200' : ''}`} onClick={() => setTab('scheduler')}>
-              Scheduler
-            </button>
-            <button className={`btn text-xs ${tab === 'email' ? 'border-cyan-400 text-cyan-200' : ''}`} onClick={() => setTab('email')}>
-              Email
-            </button>
-            <button className={`btn text-xs ${tab === 'whatsapp' ? 'border-cyan-400 text-cyan-200' : ''}`} onClick={() => setTab('whatsapp')}>
-              WhatsApp
-            </button>
-            <button className={`btn text-xs ${tab === 'video' ? 'border-cyan-400 text-cyan-200' : ''}`} onClick={() => setTab('video')}>
-              Video Studio
-            </button>
-            <button className={`btn text-xs ${tab === 'devices' ? 'border-cyan-400 text-cyan-200' : ''}`} onClick={() => setTab('devices')}>
-              Devices
-            </button>
-            <button className={`btn text-xs ${tab === 'devtools' ? 'border-cyan-400 text-cyan-200' : ''}`} onClick={() => setTab('devtools')}>
-              Win32 Tools
-            </button>
-            <button
-              className={`btn text-xs ${tab === 'settings' ? 'border-cyan-400 text-cyan-200' : ''}`}
-              onClick={() => {
-                setTab('settings');
-                void reload();
-              }}
-            >
-              Settings
-            </button>
+          <nav className="flex gap-1.5 flex-wrap" aria-label="JARVIS workspaces">
+            {[
+              {id: 'console', label: 'Console', active: tab === 'console', action: () => setTab('console')},
+              {id: 'studio', label: 'Studio', active: tab === 'video', action: () => setTab('video')},
+              {id: 'connect', label: 'Connect', active: ['email', 'whatsapp', 'devices'].includes(tab), action: () => setTab('email')},
+              {id: 'activity', label: 'Activity', active: ['perf', 'notifs', 'scheduler'].includes(tab), action: () => setTab('perf')},
+              {id: 'system', label: 'System', active: ['settings', 'personas', 'devtools'].includes(tab), action: () => { setTab('settings'); void reload(); }}
+            ].map(item => (
+              <button key={item.id} type="button" className={`btn min-h-9 px-3 text-xs tracking-wide ${item.active ? 'border-cyan-400 text-cyan-100 bg-cyan-950/70 shadow-[0_0_14px_rgba(0,210,255,0.16)]' : 'border-cyan-900/50 text-slate-400'}`} onClick={item.action}>
+                {item.label}
+              </button>
+            ))}
           </nav>
         </div>
       </header>
+
+      {/* Native wake service lives at shell level so workspace changes never unmount the microphone supervisor. */}
+      {!isMobileApp && typeof window !== 'undefined' && Boolean(window.jarvis || window.irfan) && (
+        <div className="mb-4">
+          <WakeWord
+            paused={speaking || Boolean(audioStateMachineRef.current?.isSpeakingOrDraining())}
+            currentPhrase={wakePhrase}
+            lastAssistantUtterance={lastSpokenUtteranceRef.current}
+            onPhraseChange={value => setWakePhrase(value)}
+            onCommand={command => void send(command)}
+            onCommandAudio={blob => void handleWakeCommandAudio(blob)}
+            onGreeting={(startCapture, opts) => {
+              const sm = audioStateMachineRef.current;
+              const wakeRes = sm?.onWakeDetected();
+              if (wakeRes && !wakeRes.accepted) {
+                console.warn('[WAKE REJECTED BY STATE MACHINE: ALREADY ACTIVE, COOLDOWN, OR DRAINING]');
+                return;
+              }
+              addTelemetry(`[WAKE SENSOR TRIGGERED: "${wakePhrase.toUpperCase()}" (${wakeRes?.turnId.slice(-6) || 'turn'})]`);
+              const native = (window as any).jarvis || (window as any).irfan;
+              void native?.maximizeWindow?.();
+              void native?.showAndFocus?.();
+              if (opts?.immediate) {
+                sm?.onAcknowledgmentComplete(wakeRes?.turnId);
+                startCapture?.();
+                return;
+              }
+              const greetings = ['Yes, sir?', 'Online, sir.', 'Yes, I am listening.'];
+              const acknowledgement = greetings[Math.floor(Math.random() * greetings.length)];
+              sm?.onSpeakingStart(acknowledgement, wakeRes?.turnId);
+              void playWithCallback(acknowledgement, () => {
+                sm?.onAcknowledgmentComplete(wakeRes?.turnId);
+                window.setTimeout(() => startCapture?.(), 200);
+              });
+            }}
+            language={language === 'ur' ? 'ur-PK' : language === 'hi' ? 'hi-IN' : 'en-US'}
+          />
+        </div>
+      )}
+
+      {['email', 'whatsapp', 'devices'].includes(tab) && (
+        <nav className="mb-4 flex flex-wrap gap-2 border-b border-cyan-900/50 pb-2" aria-label="Connect">
+          {([['email', 'Email'], ['whatsapp', 'WhatsApp'], ['devices', 'Devices']] as const).map(([id, label]) => (
+            <button key={id} type="button" className={`px-2.5 py-1.5 text-xs ${tab === id ? 'text-cyan-100 border-b-2 border-cyan-400' : 'text-slate-500 hover:text-cyan-200'}`} onClick={() => setTab(id)}>{label}</button>
+          ))}
+        </nav>
+      )}
+      {['perf', 'notifs', 'scheduler'].includes(tab) && (
+        <nav className="mb-4 flex flex-wrap gap-2 border-b border-cyan-900/50 pb-2" aria-label="Activity">
+          {([['perf', 'Performance'], ['notifs', 'Notifications'], ['scheduler', 'Tasks']] as const).map(([id, label]) => (
+            <button key={id} type="button" className={`px-2.5 py-1.5 text-xs ${tab === id ? 'text-cyan-100 border-b-2 border-cyan-400' : 'text-slate-500 hover:text-cyan-200'}`} onClick={() => setTab(id)}>{label}</button>
+          ))}
+        </nav>
+      )}
+      {['settings', 'personas', 'devtools'].includes(tab) && (
+        <nav className="mb-4 flex flex-wrap gap-2 border-b border-cyan-900/50 pb-2" aria-label="System">
+          {([['settings', 'Settings'], ['personas', 'Personas'], ['devtools', 'Advanced tools']] as const).map(([id, label]) => (
+            <button key={id} type="button" className={`px-2.5 py-1.5 text-xs ${tab === id ? 'text-cyan-100 border-b-2 border-cyan-400' : 'text-slate-500 hover:text-cyan-200'}`} onClick={() => { setTab(id); if(id === 'settings') void reload(); }}>{label}</button>
+          ))}
+        </nav>
+      )}
 
       {/* Latency & diagnostics banner */}
       {metrics && tab === 'console' && (
@@ -1796,47 +1829,7 @@ export default function Home() {
           token={token}
           mobilePaired={mobilePaired}
           error={error}
-          wakeWordNode={
-            !isMobileApp && typeof window !== 'undefined' && Boolean(window.jarvis || window.irfan) && (
-              <WakeWord
-                paused={speaking || Boolean(audioStateMachineRef.current?.isSpeakingOrDraining())}
-                currentPhrase={wakePhrase}
-                lastAssistantUtterance={lastSpokenUtteranceRef.current}
-                onPhraseChange={p => setWakePhrase(p)}
-                onCommand={command => void send(command)}
-                onCommandAudio={blob => void handleWakeCommandAudio(blob)}
-                onGreeting={(startCapture, opts) => {
-                  const sm = audioStateMachineRef.current;
-                  const wakeRes = sm?.onWakeDetected();
-                  if (wakeRes && !wakeRes.accepted) {
-                    console.warn('[WAKE REJECTED BY STATE MACHINE: ALREADY ACTIVE, COOLDOWN, OR DRAINING]');
-                    return;
-                  }
-                  addTelemetry(`[WAKE SENSOR TRIGGERED: "${wakePhrase.toUpperCase()}" (${wakeRes?.turnId.slice(-6) || 'turn'})]`);
-                  if (typeof window !== 'undefined') {
-                    if ((window as any).irfan?.maximizeWindow) void (window as any).irfan.maximizeWindow();
-                    if ((window as any).irfan?.showAndFocus) void (window as any).irfan.showAndFocus();
-                  }
-                  if (opts?.immediate) {
-                    // One-breath mode: the user is already speaking. Do NOT greet over them; listen right now.
-                    sm?.onAcknowledgmentComplete(wakeRes?.turnId);
-                    startCapture?.();
-                    return;
-                  }
-                  const greetings = ['Yes, sir?', 'Online, sir.', 'Yes, I am listening.'];
-                  const ack = greetings[Math.floor(Math.random() * greetings.length)];
-                  sm?.onSpeakingStart(ack, wakeRes?.turnId);
-                  void playWithCallback(ack, () => {
-                    sm?.onAcknowledgmentComplete(wakeRes?.turnId);
-                    setTimeout(() => {
-                      startCapture?.();
-                    }, 200);
-                  });
-                }}
-                language={language === 'ur' ? 'ur-PK' : language === 'hi' ? 'hi-IN' : 'en-US'}
-              />
-            )
-          }
+
         />
       )}
 

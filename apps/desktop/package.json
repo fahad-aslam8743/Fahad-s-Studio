@@ -55,6 +55,10 @@
       {
         "from": "../../scripts/wake-engine",
         "to": "wake-engine"
+      },
+      {
+        "from": "../../scripts/setup-ffmpeg.ps1",
+        "to": "setup-ffmpeg.ps1"
       }
     ],
     "win": {
