@@ -61,6 +61,7 @@ interface IronManHudProps {
   onSetLow?: (low: boolean) => void;
   token?: string;
   mobilePaired?: boolean;
+  error?: string;
 }
 
 export default function IronManHud({
@@ -98,7 +99,8 @@ export default function IronManHud({
   onSetLanguage,
   onSetLow,
   token,
-  mobilePaired
+  mobilePaired,
+  error
 }: IronManHudProps) {
   const [booting, setBooting] = useState(false);
   const [bootStep, setBootStep] = useState(0);
@@ -548,44 +550,70 @@ export default function IronManHud({
             </div>
           )}
 
-          {/* Input Bar */}
+          {/* Browser and desktop share one touch-friendly, keyboard-safe composer. */}
+          {!token && !mobilePaired && (
+            <div role="status" className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-700/70 bg-amber-950/35 px-3 py-2 text-xs text-amber-200">
+              <span>Backend not connected. Add your Worker APP_TOKEN in Settings to enable JARVIS chat.</span>
+              <button
+                type="button"
+                className="btn min-h-9 shrink-0 px-3 text-[11px]"
+                onClick={() => onSelectTab('settings')}
+              >
+                Open Settings
+              </button>
+            </div>
+          )}
+          {error && (
+            <div role="alert" aria-live="assertive" className="mt-3 rounded-lg border border-red-500/70 bg-red-950/45 px-3 py-2 text-xs text-red-200 break-words">
+              {error}
+            </div>
+          )}
           <form
-            className="flex gap-2 mt-4 pt-3 border-t border-cyan-900/60"
+            className="mt-4 space-y-2 border-t border-cyan-900/60 pt-3"
             onSubmit={e => {
               e.preventDefault();
-              void onSend();
+              const message = input.trim();
+              if (!message || busy) return;
+              void onSend(message);
             }}
           >
             <input
               aria-label="Directive input"
-              className="input flex-1 text-sm placeholder:text-cyan-600 font-mono"
+              className="input block min-h-11 w-full min-w-0 text-base font-mono placeholder:text-cyan-600"
               value={input}
               onChange={e => setInput(e.target.value)}
-              placeholder="Enter JARVIS directive (or speak 'Hey Jarvis')..."
+              placeholder="Type a message for JARVIS..."
+              enterKeyHint="send"
+              inputMode="text"
+              autoCapitalize="sentences"
+              autoComplete="off"
             />
-            <button
-              className="btn text-xs px-4"
-              type="submit"
-              disabled={busy || !input.trim() || (!token && !mobilePaired)}
-            >
-              Send
-            </button>
-            <button
-              className="btn text-xs px-3"
-              type="button"
-              onClick={onMic}
-              title="Push-to-Talk (Alt+M / Ctrl+Space)"
-            >
-              {recording ? 'Stop' : 'Mic'}
-            </button>
-            <button
-              className="btn text-xs px-3 text-red-300 border-red-800"
-              type="button"
-              onClick={onInterrupt}
-              title="Interrupt active speech"
-            >
-              Halt
-            </button>
+            <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] gap-2">
+              <button
+                className="btn min-h-11 min-w-0 touch-manipulation px-3 text-sm"
+                type="submit"
+                disabled={busy || !input.trim()}
+                aria-label={busy ? 'JARVIS is responding' : 'Send message to JARVIS'}
+              >
+                {busy ? 'Sending…' : 'Send'}
+              </button>
+              <button
+                className="btn min-h-11 min-w-[4.5rem] touch-manipulation px-3 text-xs"
+                type="button"
+                onClick={onMic}
+                title="Push-to-Talk"
+              >
+                {recording ? 'Stop' : 'Mic'}
+              </button>
+              <button
+                className="btn min-h-11 min-w-[4.5rem] touch-manipulation px-3 text-xs text-red-300 border-red-800"
+                type="button"
+                onClick={onInterrupt}
+                title="Interrupt active speech"
+              >
+                Halt
+              </button>
+            </div>
           </form>
         </section>
 
