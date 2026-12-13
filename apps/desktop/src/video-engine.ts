@@ -1,4 +1,4 @@
-import {spawn} from 'node:child_process';
+import {spawn, spawnSync} from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -1239,8 +1239,55 @@ export class LocalEngine implements VideoEngine {
   }
 }
 
+function refreshWindowsSearchPath(): void {
+  if (process.platform !== 'win32') return;
+  const probe = spawnSync('powershell.exe', [
+    '-NoLogo', '-NoProfile', '-NonInteractive', '-Command',
+    '[Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [Environment]::GetEnvironmentVariable("Path","User")'
+  ], {encoding: 'utf8', windowsHide: true, timeout: 8000, maxBuffer: 1024 * 1024});
+  if (probe.status === 0 && probe.stdout.trim()) {
+    const existing = (process.env.PATH || '').split(path.delimiter);
+    const refreshed = probe.stdout.trim().split(';');
+    const seen = new Set<string>();
+    process.env.PATH = [...existing, ...refreshed].filter(entry => {
+      const value = entry.trim();
+      const key = value.toLowerCase();
+      if (!value || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }).join(path.delimiter);
+  }
+}
+
 export async function installFfmpeg(onProgress?: (message: string) => void) {
-  if (process.platform !== 'win32') throw new Error('Automatic FFmpeg installation is supported on Windows only. Install FFmpeg using your operating system package manager.');
-  onProgress?.('Installing FFmpeg using Windows Package Manager; Windows might ask for permission');
-  return invoke('winget.exe', ['install', '--id', 'Gyan.FFmpeg', '--exact', '--accept-package-agreements', '--accept-source-agreements'], 300000);
+  if (process.platform !== 'win32') {
+    throw new Error('Automatic FFmpeg installation is supported on Windows only.');
+  }
+  onProgress?.('Installing FFmpeg and FFprobe through Windows Package Manager.');
+  const result = await invoke('winget.exe', [
+    'install', '--id', 'Gyan.FFmpeg', '--exact',
+    '--accept-package-agreements', '--accept-source-agreements'
+  ], 300000);
+  refreshWindowsSearchPath();
+
+  // Resolve the package in this running JARVIS process so the user does not have to restart
+  // Windows or manually edit PATH after installation.
+  const where = spawnSync('where.exe', ['ffmpeg.exe'], {
+    encoding: 'utf8', windowsHide: true, timeout: 5000, maxBuffer: 256 * 1024
+  });
+  const ffmpegPath = where.status === 0
+    ? where.stdout.split(/\\r?\\n/).map(value => value.trim()).find(value => value && /ffmpeg\\.exe$/i.test(value))
+    : undefined;
+  if (ffmpegPath) {
+    const ffprobePath = path.join(path.dirname(ffmpegPath), 'ffprobe.exe');
+    process.env.JARVIS_FFMPEG_PATH = ffmpegPath;
+    process.env.JARVIS_FFPROBE_PATH = ffprobePath;
+  }
+
+  const diagnostics = await diagnoseFfmpegEnvironment();
+  if (!diagnostics.ffmpegInstalled || !diagnostics.ffprobeInstalled || !diagnostics.codecs.h264 || !diagnostics.codecs.aac) {
+    throw new Error('FFmpeg installation finished, but verification failed. FFmpeg, FFprobe, H.264 and AAC are required. Close and reopen JARVIS, then run Verify again.');
+  }
+  onProgress?.('FFmpeg and FFprobe verified. H.264 and AAC encoders are available.');
+  return {installed: true, ffmpegPath: diagnostics.ffmpegPath, ffprobePath: diagnostics.ffprobePath, version: diagnostics.ffmpegVersion, codecs: diagnostics.codecs, hardwareEncoders: diagnostics.hardwareEncoders, installerOutput: result.slice(-1200)};
 }
