@@ -162,7 +162,7 @@ test('verifyGeminiModels sends API key exclusively via x-goog-api-key header (ne
     const ttsResult = results.find(r => r.role === 'text-to-speech');
     assert.equal(ttsResult.verified, false, 'Primary TTS must NOT be marked verified when fallback was needed');
     assert.equal(ttsResult.usedFallback, true);
-    assert.equal(ttsResult.fallbackModel, 'gemini-3.1-flash-tts-preview');
+    assert.equal(ttsResult.fallbackModel, 'gemini-3.8-flash-lite-tts');
   } finally {
     globalThis.fetch = oldFetch;
   }
