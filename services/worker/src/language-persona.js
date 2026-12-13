@@ -307,6 +307,23 @@ export function getTtsStyleFor(language = 'en', tone = 'formal') {
   return `${base} ${delivery[tone] || delivery.formal} Speak only the supplied transcript; do not translate, add, or omit words.`;
 }
 
+export function getTtsLanguageCode(language = 'en') {
+  const codes = {
+    ur: 'ur',
+    'ur-latn': 'ur',
+    hi: 'hi-IN',
+    ps: 'ps',
+    ar: 'ar-XA',
+    es: 'es-US',
+    fr: 'fr-FR',
+    de: 'de-DE',
+    en: 'en-US'
+  };
+  // Mixed-language turns should be auto-detected so language switching stays natural.
+  if (language === 'ur-latn-en') return null;
+  return codes[language] || null;
+}
+
 export function getSpeakingRateFor(tone = 'formal') {
   const t = String(tone || '').toLowerCase();
   switch (t) {
