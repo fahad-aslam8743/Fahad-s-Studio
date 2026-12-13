@@ -1440,7 +1440,7 @@ if(url.pathname==='/tts/stream'&&request.method==='POST'){
       const fallbackStream=new ReadableStream({
         start(controller){
           const send=(event,payload)=>controller.enqueue(encoder.encode('event: '+event+'\ndata: '+JSON.stringify(payload)+'\n\n'));
-          send('meta',{sampleRate:24000,channels:1,format:'audio/l16',voice,speakingRate,tone,language:langDetection.code,fallback:true});
+          send('meta',{sampleRate:24000,channels:1,format:fallbackAudio.mimeType||'audio/wav',voice,speakingRate,tone,language:langDetection.code,fallback:true});
           send('chunk',{audio:fallbackAudio.pcm});
           send('done',{ok:true,fallback:true});
           controller.close();
