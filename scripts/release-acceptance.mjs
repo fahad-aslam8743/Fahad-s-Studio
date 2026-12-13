@@ -2,6 +2,7 @@ import { appendFile, writeFile } from 'node:fs/promises';
 
 const baseUrl = (process.env.JARVIS_BASE_URL || 'https://fahad-s-studio.notxfahad.workers.dev').replace(/\/+$/, '');
 const ownerToken = process.env.JARVIS_APP_TOKEN;
+const browserPreviewOrigin = 'https://irfan-studio-preview-git-jarvi-c6be79-fahad-aslam8743s-projects.vercel.app';
 const checks = [];
 let failures = 0;
 
@@ -22,6 +23,7 @@ async function request(path, options = {}) {
   const headers = { accept: 'application/json' };
   const token = Object.prototype.hasOwnProperty.call(options, 'token') ? options.token : ownerToken;
   if (token) headers.authorization = 'Bearer ' + token;
+  if (options.origin) headers.origin = options.origin;
   if (options.body !== undefined) headers['content-type'] = 'application/json';
   const response = await fetch(baseUrl + path, {
     method: options.method || 'GET', headers,
@@ -54,6 +56,31 @@ try {
   record('Owner authentication', ok ? 'PASS' : 'FAIL', ok ? 'Owner token authenticated and returned the expected persona records.' : 'Owner authentication/persona response validation failed (' + statusText(r.response) + ').');
 } catch { record('Owner authentication', 'FAIL', 'Could not authenticate the owner token.'); }
 
+try {
+  const response = await fetch(baseUrl + '/chat', {
+    method: 'OPTIONS',
+    headers: {
+      origin: browserPreviewOrigin,
+      'access-control-request-method': 'POST',
+      'access-control-request-headers': 'authorization,content-type'
+    },
+    signal: AbortSignal.timeout(15000)
+  });
+  const allowOrigin = response.headers.get('access-control-allow-origin');
+  const allowMethods = response.headers.get('access-control-allow-methods') || '';
+  const allowHeaders = response.headers.get('access-control-allow-headers') || '';
+  const ok = response.status === 204 &&
+    allowOrigin === browserPreviewOrigin &&
+    /(?:^|,\\s*)POST(?:,|$)/i.test(allowMethods) &&
+    /authorization/i.test(allowHeaders) &&
+    /content-type/i.test(allowHeaders);
+  record('Browser preview CORS preflight', ok ? 'PASS' : 'FAIL',
+    ok ? 'Preview origin is allowed to POST authenticated chat requests.' :
+      'Preview CORS preflight failed (' + statusText(response) + '); allow-origin/header/method validation did not pass.');
+} catch {
+  record('Browser preview CORS preflight', 'FAIL', 'Could not complete the browser-origin CORS preflight.');
+}
+
 // Probe the non-streaming Gemini endpoint separately. This distinguishes a
 // general provider/key/network problem from a streaming-endpoint-specific issue.
 try {
@@ -82,7 +109,7 @@ try {
 }
 
 try {
-  const r = await request('/chat', { method: 'POST', body: { message: 'For this release check, reply with exactly JARVIS_RELEASE_OK and nothing else.', persona: 'calm', history: [], diagnostic: true } });
+  const r = await request('/chat', { origin: browserPreviewOrigin, method: 'POST', body: { message: 'For this release check, reply with exactly JARVIS_RELEASE_OK and nothing else.', persona: 'calm', history: [], diagnostic: true } });
   const blocks = r.raw.split(/\r?\n\r?\n/);
   function eventPayload(name) {
     const block = blocks.find(x => new RegExp('^event: ' + name + '(?:\\r?\\n|$)').test(x));
