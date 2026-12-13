@@ -152,9 +152,11 @@ export default function SettingsPanel({
         )}
       </div>
 
-      <DesktopPermissions />
+      {native && <DesktopPermissions />}
       <DiagnosticsPanel request={request} native={native} />
 
+      {native && (
+        <>
       {/* Long-Term Memory Section */}
       <div className="space-y-3 border-t border-cyan-900 pt-4">
         <h3 className="text-cyan-300 font-bold text-sm uppercase">Long-Term Memory Storage (pgvector)</h3>
@@ -233,6 +235,9 @@ export default function SettingsPanel({
           )}
         </div>
       </div>
+
+        </>
+      )}
     </div>
   );
 }
