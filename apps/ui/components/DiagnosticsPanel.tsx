@@ -43,7 +43,7 @@ export default function DiagnosticsPanel({
         add('Chrome or Edge', d.browserAvailable, d.browserAvailable ? 'Supported browser detected for WhatsApp Web.' : 'Install Microsoft Edge or Google Chrome for WhatsApp.', false);
         add('Local video editor', d.ffmpegAvailable, d.ffmpegAvailable ? 'FFmpeg executable is available.' : 'Install FFmpeg using the Video Studio approval flow.', false);
       } else {
-        add('Desktop bridge', false, 'Open this screen in the installed Windows JARVIS desktop application.');
+        add('Desktop bridge', false, 'Browser preview mode: Windows desktop bridge checks are intentionally unavailable here.', false);
       }
     } catch (e) {
       add('Local device checks', false, String(e));
