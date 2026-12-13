@@ -395,19 +395,6 @@ export default function Home() {
     return 'en';
   }
 
-  function hasLocalVoiceForLanguage(langCode: string): boolean {
-    if (!langCode || langCode === 'en') return true;
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return false;
-    const voices = window.speechSynthesis.getVoices();
-    if (!voices || voices.length === 0) return false;
-    const lowerCode = langCode.toLowerCase();
-    if (lowerCode === 'ur' || lowerCode === 'ur-latn' || lowerCode === 'ur-latn-en') {
-      return voices.some(v => v.lang.toLowerCase().startsWith('ur'));
-    }
-    const prefix = lowerCode.split('-')[0];
-    return voices.some(v => v.lang.toLowerCase().startsWith(prefix));
-  }
-
   function shouldRouteToCloudTts(spokenLang: string): boolean {
     if (voiceMode === 'cloud') return true;
     // Non-English accent quality must not depend on whichever speech packs the device has installed.
