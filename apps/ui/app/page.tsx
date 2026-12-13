@@ -291,7 +291,8 @@ export default function Home() {
       const hasDesktopBridge = Boolean((window as any).jarvis || (window as any).irfan);
       if (!hasDesktopBridge) {
         const savedApiUrl = localStorage.getItem('jarvis_api_url');
-        const savedToken = localStorage.getItem('jarvis_token');
+        const savedToken = sessionStorage.getItem('jarvis_token');
+        try { localStorage.removeItem('jarvis_token'); } catch {}
         setApiUrl(savedApiUrl || 'https://fahad-s-studio.notxfahad.workers.dev');
         if (savedToken) setToken(savedToken);
         setShowSetup(false);
