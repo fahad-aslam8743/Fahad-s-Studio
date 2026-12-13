@@ -288,9 +288,18 @@ export default function Home() {
       if (savedPersona) setPersona(savedPersona);
       const savedGender = localStorage.getItem('jarvis_gender');
       if (savedGender === 'male' || savedGender === 'female') setGender(savedGender);
-      const firstRunDone = localStorage.getItem('jarvis_first_run_completed');
-      if (!firstRunDone) {
-        setShowSetup(true);
+      const hasDesktopBridge = Boolean((window as any).jarvis || (window as any).irfan);
+      if (!hasDesktopBridge) {
+        const savedApiUrl = localStorage.getItem('jarvis_api_url');
+        const savedToken = localStorage.getItem('jarvis_token');
+        setApiUrl(savedApiUrl || 'https://fahad-s-studio.notxfahad.workers.dev');
+        if (savedToken) setToken(savedToken);
+        setShowSetup(false);
+      } else {
+        const firstRunDone = localStorage.getItem('jarvis_first_run_completed');
+        if (!firstRunDone) {
+          setShowSetup(true);
+        }
       }
       const saved = localStorage.getItem('jarvis_chat_history');
       if (saved) {
@@ -1572,6 +1581,12 @@ export default function Home() {
 
   return (
     <main className={low ? 'low min-h-screen gridbg relative p-4 lg:p-6 w-full max-w-full overflow-x-hidden' : 'min-h-screen gridbg relative p-4 lg:p-6 w-full max-w-full overflow-x-hidden'}>
+      {typeof window !== 'undefined' && !(window.jarvis || window.irfan) && (
+        <div role="status" className="mb-4 rounded-lg border border-amber-700/60 bg-amber-950/35 px-4 py-3 text-xs text-amber-100">
+          <strong className="tracking-wider text-amber-300">JARVIS WEB TEST MODE</strong>
+          <span className="ml-2">Cloud AI and browser audio can be tested here. Windows app control, local FFmpeg, WhatsApp desktop session, native wake-word service, and Windows secure credential storage require the installed desktop app.</span>
+        </div>
+      )}
       <div className="scan absolute inset-0" />
       
       {/* Header bar */}
