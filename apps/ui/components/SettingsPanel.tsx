@@ -116,7 +116,8 @@ export default function SettingsPanel({
             className="input block w-full mt-1 font-mono text-xs"
             value={apiUrl}
             onChange={e => setApiUrl(e.target.value)}
-            placeholder="http://127.0.0.1:8787"
+            readOnly={!native}
+            placeholder={native ? "http://127.0.0.1:8787" : "Cloud Worker is fixed in browser test mode"}
           />
         </label>
         <label className="block text-xs font-semibold text-cyan-300">
