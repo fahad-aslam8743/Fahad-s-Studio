@@ -1276,7 +1276,7 @@ export async function installFfmpeg(onProgress?: (message: string) => void) {
     encoding: 'utf8', windowsHide: true, timeout: 5000, maxBuffer: 256 * 1024
   });
   const ffmpegPath = where.status === 0
-    ? where.stdout.split(/\r?\n/).map(value => value.trim()).find(value => value && /ffmpeg\\.exe$/i.test(value))
+    ? where.stdout.split(/\r?\n/).map(value => value.trim()).find(value => value && /ffmpeg\.exe$/i.test(value))
     : undefined;
   if (ffmpegPath) {
     const ffprobePath = path.join(path.dirname(ffmpegPath), 'ffprobe.exe');
