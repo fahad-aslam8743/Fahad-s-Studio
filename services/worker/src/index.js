@@ -8,6 +8,7 @@ import {
   parseLanguageSwitchCommand,
   getVoiceFor,
   getSpeakingRateFor,
+  getTtsStyleFor,
   buildLanguageInstruction,
   PERSONAS,
   SUPPORTED_LANGUAGES
@@ -1347,20 +1348,20 @@ if(url.pathname==='/chat'&&request.method==='POST'){
  }});
  return new Response(stream,{status:200,headers:{...cors,'content-type':'text/event-stream; charset=utf-8','cache-control':'no-cache, no-transform','x-content-type-options':'nosniff'}});
 }
-async function fetchFallbackTtsAudio(env,text,voice){
+async function fetchFallbackTtsAudio(env,text,voice,language='en',tone='formal'){
  const models=resolveGeminiModels(env);
- const ttsModels=models.ttsGenerateContentFallbacks;
- const verbatimPrompt='Read aloud verbatim in the exact language and script provided, without adding or skipping any words:\n'+text;
- for(const m of ttsModels){
+ const candidates=[...new Set([models.tts,...models.ttsInteractionCandidates.slice(1),...models.ttsGenerateContentFallbacks])];
+ const speechStyle=getTtsStyleFor(language,tone);
+ for(const model of candidates){
   try{
-   const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(m)+':generateContent',{
+   const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent',{
     method:'POST',
     headers:{'content-type':'application/json','x-goog-api-key':env.GEMINI_API_KEY},
     body:JSON.stringify({
-     contents:[{parts:[{text:verbatimPrompt}]}],
+     contents:[{role:'user',parts:[{text,speechMetadata:{style:speechStyle}}]}],
      generationConfig:{
       responseModalities:['AUDIO'],
-      speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:voice}}}
+      speechConfig:{voiceConfig:{voice}}
      }
     }),
     signal:AbortSignal.timeout(20000)
@@ -1371,47 +1372,34 @@ async function fetchFallbackTtsAudio(env,text,voice){
     const audioPart=parts.find(p=>p?.inlineData?.data||p?.inline_data?.data);
     const inline=audioPart?.inlineData||audioPart?.inline_data;
     if(typeof inline?.data==='string'&&inline.data){
-     return {pcm:inline.data,mimeType:inline.mimeType||inline.mime_type||'audio/wav'};
-    }
-   }
-  }catch{}
- }
- const interactionModels=models.ttsInteractionCandidates;
- for(const m of interactionModels){
-  try{
-   const r38=await fetch('https://generativelanguage.googleapis.com/v1beta/interactions',{
-    method:'POST',
-    headers:{'content-type':'application/json','x-goog-api-key':env.GEMINI_API_KEY,'Api-Revision':'2026-05-20'},
-    body:JSON.stringify({model:m,input:text,response_format:{type:'audio'},generation_config:{speech_config:[{voice}]}}),
-    signal:AbortSignal.timeout(22000)
-   });
-   if(r38.ok){
-    const d38=await r38.json().catch(()=>null);
-    const stepAudio=d38?.steps?.[0]?.content?.find(c=>c.type==='audio'||c.mime_type?.startsWith('audio/'));
-    const pcm=stepAudio?.data||d38?.output_audio?.data||'';
-    if(typeof pcm==='string'&&pcm){
-     return {pcm,mimeType:stepAudio?.mime_type||'audio/wav'};
+     return {pcm:inline.data,mimeType:inline.mimeType||inline.mime_type||'audio/wav',model};
     }
    }
   }catch{}
  }
  return null;
 }
-function parseInteractionTtsBlocks(blocks,onAudio,onError){
+function parseGenerateContentTtsBlocks(blocks,onAudio,onError){
  for(const block of blocks){
   if(!block||!block.trim())continue;
   const lines=block.split('\n');
-  let dataLine='';
-  for(const line of lines){
-   if(line.startsWith('data:'))dataLine+=line.slice(5).trim();
-  }
+  const dataLine=lines.filter(line=>line.startsWith('data:')).map(line=>line.slice(5).trim()).join('');
   if(!dataLine||dataLine==='[DONE]')continue;
   try{
-   const ev=JSON.parse(dataLine);
-   if(ev.event_type==='step.delta'&&ev.delta?.type==='audio'&&ev.delta?.data){
-    onAudio(ev.delta.data,ev.delta.mime_type);
-   }else if(ev.event_type==='interaction.error'||ev.error){
-    onError(String(ev.error?.message||'TTS stream error').slice(0,200));
+   const event=JSON.parse(dataLine);
+   if(event?.error){
+    onError(String(event.error.message||'TTS stream error').slice(0,200));
+    continue;
+   }
+   const candidates=Array.isArray(event?.candidates)?event.candidates:[];
+   for(const candidate of candidates){
+    const parts=candidate?.content?.parts||[];
+    for(const part of parts){
+     const inline=part?.inlineData||part?.inline_data;
+     if(typeof inline?.data==='string'&&inline.data){
+      onAudio(inline.data,inline.mimeType||inline.mime_type);
+     }
+    }
    }
   }catch{}
  }
@@ -1426,24 +1414,24 @@ if(url.pathname==='/tts/stream'&&request.method==='POST'){
   const voice = b.voice || getVoiceFor(langDetection.code, gender, tone);
   const speakingRate = b.speakingRate || getSpeakingRateFor(tone);
   const ttsModels=resolveGeminiModels(env).ttsInteractionCandidates;
+  const speechStyle=getTtsStyleFor(langDetection.code,tone);
   let speechResp=null,primaryErr='';
   for(const ttsModel of ttsModels){
     const connectCtrl=new AbortController();
     const connectTimer=setTimeout(()=>connectCtrl.abort(),8500);
     try{
-      const resp=await fetch('https://generativelanguage.googleapis.com/v1beta/interactions',{
+      const resp=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(ttsModel)+':streamGenerateContent?alt=sse',{
         method:'POST',
         headers:{
           'content-type':'application/json',
-          'x-goog-api-key':env.GEMINI_API_KEY,
-          'Api-Revision':'2026-05-20'
+          'x-goog-api-key':env.GEMINI_API_KEY
         },
         body:JSON.stringify({
-          model:ttsModel,
-          input:b.text,
-          response_format:{type:'audio'},
-          generation_config:{speech_config:[{voice}]},
-          stream:true
+          contents:[{role:'user',parts:[{text:b.text,speechMetadata:{style:speechStyle}}]}],
+          generationConfig:{
+            responseModalities:['AUDIO'],
+            speechConfig:{voiceConfig:{voice}}
+          }
         }),
         signal:connectCtrl.signal
       });
@@ -1461,13 +1449,13 @@ if(url.pathname==='/tts/stream'&&request.method==='POST'){
     }
   }
   if(!speechResp||!speechResp.ok||!speechResp.body){
-    const fallbackAudio=await fetchFallbackTtsAudio(env,b.text,voice);
+    const fallbackAudio=await fetchFallbackTtsAudio(env,b.text,voice,langDetection.code,tone);
     if(fallbackAudio){
       const encoder=new TextEncoder();
       const fallbackStream=new ReadableStream({
         start(controller){
           const send=(event,payload)=>controller.enqueue(encoder.encode('event: '+event+'\ndata: '+JSON.stringify(payload)+'\n\n'));
-          send('meta',{sampleRate:24000,channels:1,format:'audio/l16',voice,speakingRate,tone,language:langDetection.code,fallback:true});
+          send('meta',{sampleRate:24000,channels:1,format:fallbackAudio.mimeType||'audio/wav',voice,speakingRate,tone,language:langDetection.code,fallback:true});
           send('chunk',{audio:fallbackAudio.pcm});
           send('done',{ok:true,fallback:true});
           controller.close();
@@ -1509,14 +1497,14 @@ if(url.pathname==='/tts/stream'&&request.method==='POST'){
           buffer+=decoder.decode(value,{stream:true}).replace(/\r\n/g,'\n');
           const blocks=buffer.split('\n\n');
           buffer=blocks.pop()||'';
-          parseInteractionTtsBlocks(
+          parseGenerateContentTtsBlocks(
             blocks,
             (audio)=>{chunkCount++;send('chunk',{audio});},
             (errMsg)=>{streamErr=errMsg;}
           );
         }
         if(buffer.trim()){
-          parseInteractionTtsBlocks(
+          parseGenerateContentTtsBlocks(
             buffer.split('\n\n'),
             (audio)=>{chunkCount++;send('chunk',{audio});},
             (errMsg)=>{streamErr=errMsg;}
@@ -1527,7 +1515,7 @@ if(url.pathname==='/tts/stream'&&request.method==='POST'){
         try{await reader.cancel();}catch{}
       }
       if(chunkCount===0){
-        const fallbackAudio=await fetchFallbackTtsAudio(env,b.text,voice);
+        const fallbackAudio=await fetchFallbackTtsAudio(env,b.text,voice,langDetection.code,tone);
         if(fallbackAudio){
           chunkCount++;
           send('chunk',{audio:fallbackAudio.pcm});
@@ -1555,50 +1543,26 @@ if(url.pathname==='/tts/stream'&&request.method==='POST'){
 }
 if(url.pathname==='/tts'&&request.method==='POST'){
  const b=await request.json();if(typeof b.text!=='string'||!b.text.trim()||b.text.length>2800)return json({error:'Invalid TTS text'},400,origin);
- const langDetection = detectLanguage(b.text, b.language);
- const gender = b.gender === 'female' ? 'female' : 'male';
- const tone = ['calm', 'energetic', 'formal', 'witty', 'romantic'].includes(b.tone)
-   ? b.tone
-   : (b.persona && PERSONAS[b.persona]?.tone) || 'formal';
- const voice = b.voice || getVoiceFor(langDetection.code, gender, tone);
- const speakingRate = b.speakingRate || getSpeakingRateFor(tone);
- let speech=null,lastStatus=502,errText='';
- try{
-  speech=await fetch('https://generativelanguage.googleapis.com/v1beta/interactions',{
-    method:'POST',
-    headers:{'content-type':'application/json','x-goog-api-key':env.GEMINI_API_KEY,'Api-Revision':'2026-05-20'},
-    body:JSON.stringify({model:resolveGeminiModels(env).tts,input:b.text,response_format:{type:'audio'},generation_config:{speech_config:[{voice}]}}),
-    signal:AbortSignal.timeout(15000)
-  });
- }catch(e){
-  errText=String(e?.message||e);
+ const langDetection=detectLanguage(b.text,b.language);
+ const gender=b.gender==='female'?'female':'male';
+ const tone=['calm','energetic','formal','witty','romantic'].includes(b.tone)
+  ?b.tone
+  :(b.persona&&PERSONAS[b.persona]?.tone)||'formal';
+ const voice=b.voice||getVoiceFor(langDetection.code,gender,tone);
+ const speakingRate=b.speakingRate||getSpeakingRateFor(tone);
+ const audio=await fetchFallbackTtsAudio(env,b.text,voice,langDetection.code,tone);
+ if(audio){
+  return json({pcm:audio.pcm,mimeType:audio.mimeType,sampleRate:24000,channels:1,voice,speakingRate,tone,language:langDetection.code,model:audio.model},200,origin);
  }
- if(speech&&speech.ok){
-  const audio=await speech.json().catch(()=>({}));
-  const stepAudio=audio.steps?.[0]?.content?.find(c=>c.type==='audio'||c.mime_type?.startsWith('audio/'));
-  const pcm=stepAudio?.data||audio.output_audio?.data||'';
-  const mimeType=stepAudio?.mime_type||'audio/wav';
-  if(typeof pcm==='string'&&pcm){
-   return json({pcm,mimeType,sampleRate:24000,channels:1,voice,speakingRate,tone,language:langDetection.code},200,origin);
-  }
-  lastStatus=speech.status;
- }else if(speech){
-  lastStatus=speech.status;
-  errText=await speech.text().catch(()=>'');
- }
- const fallbackAudio=await fetchFallbackTtsAudio(env,b.text,voice);
- if(fallbackAudio){
-  return json({pcm:fallbackAudio.pcm,mimeType:fallbackAudio.mimeType,sampleRate:24000,channels:1,voice,speakingRate,tone,language:langDetection.code,fallback:true},200,origin);
- }
- return json({error:'Speech provider returned HTTP '+lastStatus+(errText?': '+errText.slice(0,250):'')},502,origin);
+ return json({error:'Speech provider returned no audio. Check the Gemini TTS model and API access.'},502,origin);
 }
 if(url.pathname==='/stt'&&request.method==='POST'){
   const b=await request.json();
   const pinnedSttLang = b.language && b.language !== 'auto' && b.language !== 'en' ? b.language : null;
   const langHintText = pinnedSttLang
-    ? ` Audio is likely spoken in ${langHint[pinnedSttLang] || pinnedSttLang}, English, Urdu, or Roman Urdu.`
-    : ' Audio may be spoken in English, Urdu (Arabic script or Roman Urdu), Hindi, or mixed bilingual speech.';
-  const prompt = `Transcribe verbatim in the exact language and script spoken without translating.${langHintText} If spoken in Urdu or Hindi, write natural Roman Urdu/Urdu cleanly rather than forcing English phonetic spelling. Output only the exact transcript.`;
+    ? ` Audio is likely spoken in ${langHint[pinnedSttLang] || pinnedSttLang}, English, Urdu, Roman Urdu, Hindi, or Pashto.`
+    : ' Audio may be spoken in English, Urdu (Arabic script or Roman Urdu), Hindi, Pashto, or mixed bilingual speech.';
+  const prompt = `Transcribe verbatim in the exact language and script spoken without translating.${langHintText} If spoken in Urdu or Hindi, preserve its natural script and pronunciation; if spoken in Pashto, transcribe in Pashto script without translating it into Urdu. Output only the exact transcript.`;
   const r=await gemini(env,resolveGeminiModels(env).stt,{
     contents:[{parts:[{inline_data:{mime_type:b.mime,data:b.audio}},{text:prompt}]}]
   },15000);
