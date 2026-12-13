@@ -1770,8 +1770,9 @@ export default function Home() {
           onSetLow={l => setLow(l)}
           token={token}
           mobilePaired={mobilePaired}
+          error={error}
           wakeWordNode={
-            !isMobileApp && (
+            !isMobileApp && typeof window !== 'undefined' && Boolean(window.jarvis || window.irfan) && (
               <WakeWord
                 paused={speaking || Boolean(audioStateMachineRef.current?.isSpeakingOrDraining())}
                 currentPhrase={wakePhrase}
@@ -1814,8 +1815,8 @@ export default function Home() {
         />
       )}
 
-      {error && (
-        <div role="alert" className="mt-4 p-3 border border-red-500/80 bg-red-950/40 rounded-lg text-sm text-red-200">
+      {error && tab !== 'console' && (
+        <div role="alert" aria-live="assertive" className="mt-4 p-3 border border-red-500/80 bg-red-950/40 rounded-lg text-sm text-red-200 break-words">
           {error}
         </div>
       )}
