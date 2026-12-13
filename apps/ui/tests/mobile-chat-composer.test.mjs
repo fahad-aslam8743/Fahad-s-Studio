@@ -1,0 +1,26 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+
+const hudUrl = new URL('../components/IronManHud.tsx', import.meta.url);
+const pageUrl = new URL('../app/page.tsx', import.meta.url);
+
+test('mobile chat composer remains usable without hiding missing backend configuration', async () => {
+  const hud = await readFile(hudUrl, 'utf8');
+  assert.match(hud, /onSubmit=\{e => \{/);
+  assert.match(hud, /void onSend\(message\)/);
+  assert.match(hud, /disabled=\{busy \|\| !input\.trim\(\)\}/);
+  assert.doesNotMatch(hud, /disabled=\{busy \|\| !input\.trim\(\) \|\| \(!token && !mobilePaired\)\}/);
+  assert.match(hud, /Backend not connected/);
+  assert.match(hud, /Open Settings/);
+  assert.match(hud, /min-h-11 w-full min-w-0/);
+  assert.match(hud, /enterKeyHint="send"/);
+});
+
+test('chat errors are visible beside the composer and wake-word listening is desktop-only', async () => {
+  const hud = await readFile(hudUrl, 'utf8');
+  const page = await readFile(pageUrl, 'utf8');
+  assert.match(hud, /\{error && \(/);
+  assert.match(page, /error=\{error\}/);
+  assert.match(page, /Boolean\(window\.jarvis \|\| window\.irfan\)/);
+});
