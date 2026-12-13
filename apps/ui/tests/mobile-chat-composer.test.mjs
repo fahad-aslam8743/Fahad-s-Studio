@@ -4,6 +4,7 @@ import {readFile} from 'node:fs/promises';
 
 const hudUrl = new URL('../components/IronManHud.tsx', import.meta.url);
 const pageUrl = new URL('../app/page.tsx', import.meta.url);
+const languageDetectorUrl = new URL('../lib/language-detector.ts', import.meta.url);
 
 test('mobile chat composer remains usable without hiding missing backend configuration', async () => {
   const hud = await readFile(hudUrl, 'utf8');
@@ -30,4 +31,14 @@ test('chat errors are visible beside the composer and wake-word listening is des
   assert.match(settings, /readOnly=\{!native\}/);
   assert.ok(settings.includes('{native && ('));
   assert.ok(settings.includes('Local Worker (127.0.0.1:8787)'));
+});
+
+
+test('spoken reply language uses accent-aware cloud TTS and detects Pashto', async () => {
+  const page = await readFile(pageUrl, 'utf8');
+  const detector = await readFile(languageDetectorUrl, 'utf8');
+  assert.match(page, /spokenLang !== 'en' && \(token \|\| mobilePaired\)\) return true/);
+  assert.match(page, /language: effectiveLang/);
+  assert.match(detector, /code: 'ps', name: 'Pashto'/);
+  assert.match(detector, /LANG: PASHTO/);
 });
