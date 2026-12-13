@@ -90,13 +90,15 @@ export default function SettingsPanel({
       <div className="p-3.5 bg-cyan-950/40 border border-cyan-800 rounded-lg space-y-2">
         <span className="text-xs text-cyan-400 font-semibold uppercase tracking-wider">Active Target Backend</span>
         <div className="flex gap-2">
-          <button
-            type="button"
-            className={`btn text-xs ${isLocalWorker ? 'border-emerald-500 text-emerald-300 bg-emerald-950/40' : ''}`}
-            onClick={() => setApiUrl('http://127.0.0.1:8787')}
-          >
-            Local Worker (127.0.0.1:8787)
-          </button>
+          {native && (
+            <button
+              type="button"
+              className={`btn text-xs ${isLocalWorker ? 'border-emerald-500 text-emerald-300 bg-emerald-950/40' : ''}`}
+              onClick={() => setApiUrl('http://127.0.0.1:8787')}
+            >
+              Local Worker (127.0.0.1:8787)
+            </button>
+          )}
           <button
             type="button"
             className={`btn text-xs ${!isLocalWorker ? 'border-cyan-500 text-cyan-300 bg-cyan-950/40' : ''}`}
