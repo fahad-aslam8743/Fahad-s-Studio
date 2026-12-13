@@ -10,13 +10,19 @@ export const GEMINI_DEFAULTS = Object.freeze({
   stt: 'gemini-3.1-flash-lite',
   tts: 'gemini-3.8-flash-tts',
   ttsFallback: 'gemini-3.8-flash-lite-tts',
+  // Gemini 3.1 Flash TTS Preview was retired in November 2026.
+  // Keep fallback on the current Gemini 3.8 TTS model and its supported GenerateContent API.
   ttsGenerateContentFallbacks: Object.freeze([
-    'gemini-3.1-flash-tts-preview',
-    'gemini-2.5-flash-preview-tts'
+    'gemini-3.8-flash-lite-tts'
   ])
 });
 
 export const OBSOLETE_EMBED_MODELS = new Set(['text-embedding-004']);
+
+export const OBSOLETE_TTS_MODELS = new Set([
+  'gemini-3.1-flash-tts-preview',
+  'gemini-2.5-flash-preview-tts'
+]);
 
 function cleanModelId(value) {
   const s = String(value || '').trim();
@@ -43,7 +49,10 @@ export function resolveGeminiModels(env = {}) {
 
   const stt = cleanModelId(env?.GEMINI_STT_MODEL) || GEMINI_DEFAULTS.stt;
 
-  const ttsPrimary = cleanModelId(env?.GEMINI_TTS_MODEL) || GEMINI_DEFAULTS.tts;
+  const configuredTts = cleanModelId(env?.GEMINI_TTS_MODEL);
+  const ttsPrimary = !configuredTts || OBSOLETE_TTS_MODELS.has(configuredTts.toLowerCase())
+    ? GEMINI_DEFAULTS.tts
+    : configuredTts;
   const ttsInteractionCandidates = [...new Set([ttsPrimary, GEMINI_DEFAULTS.ttsFallback].filter(Boolean))];
   const ttsGenerateContentFallbacks = [...GEMINI_DEFAULTS.ttsGenerateContentFallbacks];
 

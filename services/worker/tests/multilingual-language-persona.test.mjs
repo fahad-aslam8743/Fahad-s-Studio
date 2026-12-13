@@ -6,6 +6,8 @@ import {
   parsePersonaVoiceCommand,
   getVoiceFor,
   getSpeakingRateFor,
+  getTtsStyleFor,
+  getTtsLanguageCode,
   buildLanguageInstruction,
   VOICE_MATRIX,
   PERSONAS,
@@ -93,6 +95,22 @@ test('Dynamic system prompt instruction generation per language', () => {
 
   const englishPrompt = buildLanguageInstruction('en');
   assert.match(englishPrompt, /Respond in English/i);
+});
+
+test('TTS pronunciation style follows Urdu, Roman Urdu, Hindi, Pashto, and English', () => {
+  assert.equal(detectLanguage('زه له تاسو سره په پښتو خبرې کوم.').code, 'ps');
+  assert.match(buildLanguageInstruction('ps'), /speaking Pashto/i);
+  assert.match(getTtsStyleFor('ur'), /native Pakistani Urdu accent/i);
+  assert.match(getTtsStyleFor('ur-latn'), /naturally spoken Pakistani Urdu/i);
+  assert.match(getTtsStyleFor('ur-latn-en'), /Pakistani bilingual code-switching/i);
+  assert.match(getTtsStyleFor('hi'), /native Hindi accent/i);
+  assert.match(getTtsStyleFor('ps'), /native Pashto/i);
+  assert.match(getTtsStyleFor('en'), /natural English pronunciation/i);
+  assert.equal(getTtsLanguageCode('ur'), 'ur');
+  assert.equal(getTtsLanguageCode('ur-latn'), 'ur');
+  assert.equal(getTtsLanguageCode('hi'), 'hi-IN');
+  assert.equal(getTtsLanguageCode('ps'), 'ps');
+  assert.equal(getTtsLanguageCode('ur-latn-en'), null);
 });
 
 test('Multidimensional Voice Matrix (language x gender x tone)', () => {
@@ -241,20 +259,27 @@ test('Worker /stt endpoint detects language and returns metadata', async () => {
   }
 });
 
-test('Worker /tts/stream endpoint resolves voice and speaking rate from gender x tone', async () => {
+test('Worker /tts/stream sends an accent style for the selected language and correct voice', async () => {
   const oldFetch = globalThis.fetch;
   let sentBody = null;
 
-  globalThis.fetch = async (url, options) => {
-    if (String(url).includes('/interactions')) {
+  globalThis.fetch = async (url, options = {}) => {
+    if (String(url).includes('jarvis_daily_ai_check')) {
+      return new Response('true', {status: 200});
+    }
+    if (String(url).includes(':streamGenerateContent')) {
       sentBody = JSON.parse(options.body);
-      const sse = 'data: {"event_type":"step.delta","delta":{"type":"audio","data":"dGVzdA=="}}\n\ndata: [DONE]\n\n';
-      return new Response(new TextEncoder().encode(sse), {
+      const payload = JSON.stringify({
+        candidates: [{
+          content: {parts: [{inlineData: {mimeType: 'audio/l16', data: 'dGVzdA=='}}]}
+        }]
+      });
+      return new Response('data: ' + payload + '\n\n', {
         status: 200,
-        headers: { 'content-type': 'text/event-stream' }
+        headers: {'content-type': 'text/event-stream'}
       });
     }
-    return new Response('{}', { status: 200 });
+    return new Response('{}', {status: 200});
   };
 
   try {
@@ -276,8 +301,10 @@ test('Worker /tts/stream endpoint resolves voice and speaking rate from gender x
     assert.equal(res.status, 200);
     assert.equal(res.headers.get('content-type')?.includes('text/event-stream'), true);
 
-    // Verify upstream speech config used Puck for male energetic
-    assert.equal(sentBody.generation_config.speech_config[0].voice, 'Puck');
+    const part = sentBody.contents[0].parts[0];
+    assert.equal(part.text, 'Hello world');
+    assert.match(part.speechMetadata.style, /natural English pronunciation/i);
+    assert.equal(sentBody.generationConfig.speechConfig.voiceConfig.voice, 'Puck');
 
     const sseText = await res.text();
     assert.match(sseText, /"voice":"Puck"/);

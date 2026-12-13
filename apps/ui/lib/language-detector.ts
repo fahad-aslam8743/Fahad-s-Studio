@@ -49,7 +49,8 @@ export function detectClientLanguage(text: string, pinnedLanguage: string | null
       es: 'PINNED: SPANISH',
       fr: 'PINNED: FRENCH',
       de: 'PINNED: GERMAN',
-      ar: 'PINNED: ARABIC'
+      ar: 'PINNED: ARABIC',
+      ps: 'PINNED: PASHTO'
     };
     return {
       code: pinnedLanguage,
@@ -72,6 +73,11 @@ export function detectClientLanguage(text: string, pinnedLanguage: string | null
   }
 
   // 1. Script checks
+  // Pashto uses distinct Arabic-script letters and vocabulary; check it before generic Urdu detection.
+  if (/[ټډړږښګڅځڼ]/u.test(clean) || /(?:پښتو|څنګه|ډېر|مننه|تاسو|زما|ستا|یې|یم|یاست)/u.test(clean)) {
+    return { code: 'ps', name: 'Pashto', isCodeSwitch: false, confidence: 0.98, badgeLabel: 'LANG: PASHTO' };
+  }
+
   if (/[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]/.test(clean)) {
     if (/(مرحبا|هل|يمكنك|التحقق|رسائل|البريد|الإلكتروني|شكرا|في|على|الجديدة)/.test(clean)) {
       return { code: 'ar', name: 'Arabic', isCodeSwitch: false, confidence: 0.98, badgeLabel: 'LANG: ARABIC' };

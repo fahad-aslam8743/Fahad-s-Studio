@@ -410,9 +410,8 @@ export default function Home() {
 
   function shouldRouteToCloudTts(spokenLang: string): boolean {
     if (voiceMode === 'cloud') return true;
-    if (spokenLang !== 'en' && (token || mobilePaired) && !hasLocalVoiceForLanguage(spokenLang)) {
-      return true;
-    }
+    // Non-English accent quality must not depend on whichever speech packs the device has installed.
+    if (spokenLang !== 'en' && (token || mobilePaired)) return true;
     return false;
   }
 

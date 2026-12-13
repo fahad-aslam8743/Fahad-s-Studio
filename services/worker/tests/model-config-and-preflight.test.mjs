@@ -103,13 +103,17 @@ test('Model Config — missing embedding defaults to gemini-embedding-001 (768d)
     GEMINI_FALLBACK_MODEL: 'gemini-2.5-flash-lite',
     GEMINI_EMBED_MODEL: 'gemini-embedding-001',
     GEMINI_STT_MODEL: 'gemini-2.5-flash',
-    GEMINI_TTS_MODEL: 'gemini-2.5-flash-preview-tts'
+    GEMINI_TTS_MODEL: 'gemini-3.8-flash-lite-tts'
   });
   assert.equal(custom.chat, 'gemini-2.5-flash');
   assert.equal(custom.chatFallback, 'gemini-2.5-flash-lite');
   assert.equal(custom.embed, 'gemini-embedding-001');
   assert.equal(custom.stt, 'gemini-2.5-flash');
-  assert.equal(custom.tts, 'gemini-2.5-flash-preview-tts');
+  assert.equal(custom.tts, 'gemini-3.8-flash-lite-tts');
+
+  const retiredTts = resolveGeminiModels({GEMINI_TTS_MODEL: 'gemini-3.1-flash-tts-preview'});
+  assert.equal(retiredTts.tts, 'gemini-3.8-flash-tts');
+  assert.deepEqual(retiredTts.ttsInteractionCandidates, ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts']);
 
   const obsolete = resolveGeminiModels({GEMINI_EMBED_MODEL: 'text-embedding-004'});
   assert.equal(obsolete.embedIsObsolete, true);
@@ -141,8 +145,8 @@ test('verifyGeminiModels sends API key exclusively via x-goog-api-key header (ne
         headers: {'content-type': 'application/json'}
       });
     }
-    if (u.includes('/v1beta/interactions')) {
-      return new Response(JSON.stringify({error: {message: 'interactions tts unavailable'}}), {status: 404});
+    if (u.includes('/models/gemini-3.8-flash-tts:generateContent')) {
+      return new Response(JSON.stringify({error: {message: 'primary TTS unavailable'}}), {status: 404});
     }
     return new Response(JSON.stringify({candidates: [{content: {parts: [{text: 'ok'}]}}]}), {
       status: 200,
@@ -162,7 +166,7 @@ test('verifyGeminiModels sends API key exclusively via x-goog-api-key header (ne
     const ttsResult = results.find(r => r.role === 'text-to-speech');
     assert.equal(ttsResult.verified, false, 'Primary TTS must NOT be marked verified when fallback was needed');
     assert.equal(ttsResult.usedFallback, true);
-    assert.equal(ttsResult.fallbackModel, 'gemini-3.1-flash-tts-preview');
+    assert.equal(ttsResult.fallbackModel, 'gemini-3.8-flash-lite-tts');
   } finally {
     globalThis.fetch = oldFetch;
   }
