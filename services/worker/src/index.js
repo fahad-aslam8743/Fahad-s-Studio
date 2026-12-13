@@ -406,6 +406,7 @@ const langHint={
   ja:'Japanese',
   ko:'Korean',
   pt:'Portuguese',
+  ps:'Pashto',
   tr:'Turkish',
   ru:'Russian'
 };
