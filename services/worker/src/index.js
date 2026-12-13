@@ -746,8 +746,8 @@ if(paired&&url.pathname.startsWith('/devices/pair'))return json({error:'Only the
 const maxBodyBytes=url.pathname==='/stt'?12*1024*1024:128*1024;
 const declaredLen=Number(request.headers.get('content-length')||0);
 if(Number.isFinite(declaredLen)&&declaredLen>maxBodyBytes)return json({error:'Request payload too large'},413,origin);
-const actualBodyBytes=await request.clone().arrayBuffer().then(body=>body.byteLength).catch(()=>maxBodyBytes+1);
-if(actualBodyBytes>maxBodyBytes)return json({error:'Request payload too large'},413,origin);
+const bodyReader=request.clone().body?.getReader();
+if(bodyReader){let total=0;while(true){const chunk=await bodyReader.read();if(chunk.done)break;total+=chunk.value.byteLength;if(total>maxBodyBytes){await bodyReader.cancel();return json({error:'Request payload too large'},413,origin);}}}
 try{
  if(url.pathname==='/publish/instagram/upload-ticket'&&request.method==='POST'){
   const objectPath=crypto.randomUUID()+'.mp4';
@@ -870,6 +870,30 @@ if(url.pathname==='/tasks'&&request.method==='POST'){
   const executionTarget=b.execution_target||'any';
   if(!['any','pc'].includes(executionTarget))return json({error:'Unsupported execution_target for this Windows-first release'},400,origin);
   if(b.action_config!==undefined&&(!b.action_config||typeof b.action_config!=='object'||Array.isArray(b.action_config)))return json({error:'action_config must be an object'},400,origin);
+  const actionConfig={...(b.action_config||{})};
+  if(actionConfig.pre_approved){
+    let approvalExpected=null;
+    const te=new TextEncoder();
+    if(b.action_type==='whatsapp_send'||actionConfig.channel==='whatsapp'){
+      const to=String(actionConfig.to||'').trim().replace(/[ +()-]/g,'');
+      const body=String(actionConfig.body||'').trim();
+      const digest=await crypto.subtle.digest('SHA-256',te.encode('whatsapp:'+to+':'+body));
+      approvalExpected=Array.from(new Uint8Array(digest)).map(x=>x.toString(16).padStart(2,'0')).join('');
+    }else if(b.action_type==='gmail_send'||actionConfig.channel==='gmail'){
+      const to=String(actionConfig.to||'').trim().toLowerCase();
+      const subject=String(actionConfig.subject||'').trim();
+      const body=String(actionConfig.body||'').trim();
+      const digest=await crypto.subtle.digest('SHA-256',te.encode('gmail:'+to+':'+subject+':'+body));
+      approvalExpected=Array.from(new Uint8Array(digest)).map(x=>x.toString(16).padStart(2,'0')).join('');
+    }else if(b.action_type==='publish'||actionConfig.channel==='publish'){
+      const platform=String(actionConfig.platform||'').trim().toLowerCase();
+      const file=String(actionConfig.video_file||actionConfig.file||'').trim();
+      const title=String(actionConfig.title||'').trim();
+      const digest=await crypto.subtle.digest('SHA-256',te.encode('publish:'+platform+':'+file+':'+title));
+      approvalExpected=Array.from(new Uint8Array(digest)).map(x=>x.toString(16).padStart(2,'0')).join('');
+    }
+    if(!approvalExpected||approvalExpected!==actionConfig.content_hash){actionConfig.pre_approved=false;actionConfig.invalidated_reason='Content modified after approval; pre-approval invalidated';}
+  }
   if(paired){
     if(!['reminder','app_launch','browser_open'].includes(b.action_type))return json({error:'Paired devices may only create reminders, app launches, and browser opens'},403,origin);
     const cfg=b.action_config||{};
@@ -882,7 +906,7 @@ if(url.pathname==='/tasks'&&request.method==='POST'){
     schedule_value:scheduleValue,
     timezone,
     action_type:b.action_type,
-    action_config:b.action_config||{},
+    action_config:actionConfig,
     execution_target:executionTarget,
     status:b.status==='paused'?'paused':'active',
     next_run_at:nextRunAt.toISOString()
@@ -1034,6 +1058,7 @@ if(url.pathname.startsWith('/tasks/')){
     if(b.description!==undefined)update.description=b.description?String(b.description).slice(0,2000):null;
     if(b.next_run_at){update.next_run_at=new Date(b.next_run_at).toISOString();update.pending_run_id=null;update.retry_count=0;}
     if(b.action_config){
+      if(paired)return json({error:'Paired devices cannot modify task action configuration or approval state'},403,origin);
       update.pending_run_id=null;update.retry_count=0;
       const cfg={...b.action_config};
       if(cfg.pre_approved&&cfg.content_hash){
@@ -1046,8 +1071,8 @@ if(url.pathname.startsWith('/tasks/')){
           expected=Array.from(new Uint8Array(buf)).map(x=>x.toString(16).padStart(2,'0')).join('');
         } else if((storedActionType||b.action_type)==='gmail_send'||cfg.channel==='gmail'){
           const normTo=String(cfg.to||'').trim().toLowerCase();
-          const normSub=String(cfg.subject||'').replace(/\s+/g,' ').trim();
-          const normBody=String(cfg.body||'').replace(/\s+/g,' ').trim();
+          const normSub=String(cfg.subject||'').trim();
+          const normBody=String(cfg.body||'').trim();
           const buf=await crypto.subtle.digest('SHA-256',te.encode('gmail:'+normTo+':'+normSub+':'+normBody));
           expected=Array.from(new Uint8Array(buf)).map(x=>x.toString(16).padStart(2,'0')).join('');
         } else if((storedActionType||b.action_type)==='publish'||cfg.channel==='publish'){
