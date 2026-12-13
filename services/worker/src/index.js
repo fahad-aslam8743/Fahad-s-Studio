@@ -13,7 +13,8 @@ import {
   SUPPORTED_LANGUAGES
 } from './language-persona.js';
 const json=(data,status=200,origin='')=>new Response(JSON.stringify(data),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','x-frame-options':'DENY','referrer-policy':'no-referrer',...(origin?{'access-control-allow-origin':origin,'vary':'origin'}:{})}});
-const allowed=(origin)=>!origin||origin==='jarvis://studio'||origin==='irfan://studio'||origin==='http://localhost:3000'||origin==='http://127.0.0.1:3000'||origin==='http://localhost:3001'||origin==='http://127.0.0.1:3001'||origin==='https://irfan-studio-preview.vercel.app'||origin==='https://irfan-studio-preview-git-jarvi-c6be79-fahad-aslam8743s-projects.vercel.app';
+const JARVIS_WEB_PREVIEW_ORIGINS=['https://irfan-studio-preview.vercel.app','https://irfan-studio-preview-git-jarvi-c6be79-fahad-aslam8743s-projects.vercel.app'];
+const allowed=(origin)=>!origin||origin==='jarvis://studio'||origin==='irfan://studio'||origin==='http://localhost:3000'||origin==='http://127.0.0.1:3000'||origin==='http://localhost:3001'||origin==='http://127.0.0.1:3001'||JARVIS_WEB_PREVIEW_ORIGINS.includes(origin);
 function safeProviderMessage(value){return String(value||'').replace(/AIza[0-9A-Za-z_-]{20,}/g,'[redacted]').replace(/\beyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9._-]{20,}\b/g,'[redacted-token]').replace(/Bearer\s+[A-Za-z0-9._~-]{16,}/gi,'Bearer [redacted]').replace(/(access_token|refresh_token|client_secret|api_key)=([^&\s]+)/gi,'$1=[redacted]').replace(/[\r\n\t]+/g,' ').replace(/\s{2,}/g,' ').trim().slice(0,180)}
 async function providerHttpError(provider,response){
  let status='',message='';
@@ -713,7 +714,7 @@ export default {async scheduled(_event,env){
  }catch{}
  // Scheduled desktop actions are executed only by the authenticated desktop poller.
  // Cron performs maintenance cleanup only; it must never mark an unexecuted action complete.
-},async fetch(request,env,ctx){const url=new URL(request.url),origin=request.headers.get('origin')||'';if(!allowed(origin))return json({error:'Origin denied'},403);const cors={'access-control-allow-origin':origin||'jarvis://studio','access-control-allow-headers':'Authorization, Content-Type','access-control-allow-methods':'GET, POST, PUT, DELETE, OPTIONS','vary':'origin'};if(request.method==='OPTIONS')return new Response(null,{status:204,headers:cors});
+},async fetch(request,env,ctx){const url=new URL(request.url),origin=request.headers.get('origin')||'',isWebPreview=JARVIS_WEB_PREVIEW_ORIGINS.includes(origin);if(!allowed(origin))return json({error:'Origin denied'},403);const cors={'access-control-allow-origin':origin||'jarvis://studio','access-control-allow-headers':'Authorization, Content-Type','access-control-allow-methods':'GET, POST, PUT, DELETE, OPTIONS','vary':'origin'};if(request.method==='OPTIONS')return new Response(null,{status:204,headers:cors});
 if(url.pathname==='/health'&&url.searchParams.get('check_models')!=='true'){
  return json({ok:true,name:'JARVIS Assistant',backend:'Cloudflare Workers'},200,origin);
 }
@@ -743,6 +744,7 @@ const owner=isOwnerRequest(request,env);
 const paired=owner?null:await authorizeDevice(env,auth);
 const isRedeem=url.pathname==='/devices/redeem';
 if(!owner&&!paired&&!isRedeem)return json({error:'Unauthorized'},401,origin);
+if(isWebPreview&&!((url.pathname==='/personas'&&request.method==='GET')||(['\/chat','\/tts','\/tts\/stream','\/stt'].some(route=>url.pathname===route)&&request.method==='POST')))return json({error:'This JARVIS web preview is restricted to cloud chat and browser speech testing. Email, WhatsApp, task scheduling, memory, device pairing, video generation, publishing and other integrations are disabled here. Use the installed Windows app for those features.'},403,origin);
 if(paired&&!/^\/(?:chat|tts|stt|personas(?:\/|$)|memories(?:\/|$)|tasks(?:\/|$)|email\/|video\/|youtube\/|devices(?:\/|$)|relay\/)/.test(url.pathname))return json({error:'Mobile session cannot access this endpoint'},403,origin);
 if(paired&&url.pathname.startsWith('/devices/pair'))return json({error:'Only the desktop owner can pair more devices'},403,origin);
 const maxBodyBytes=url.pathname==='/stt'?12*1024*1024:128*1024;
@@ -812,7 +814,7 @@ try{
  return json({url:'https://www.youtube.com/watch?v='+videoId,title:String(first.snippet?.title||'').slice(0,200)},200,origin);
 }
 if(url.pathname==='/personas'&&request.method==='GET'){
-  const customList=env.SUPABASE_URL?(await db(env,'jarvis_custom_personas','GET','?select=id,name,tone,prompt,voice_male,voice_female,is_default&order=created_at.asc').catch(()=>[])):[];
+  const customList=!isWebPreview&&env.SUPABASE_URL?(await db(env,'jarvis_custom_personas','GET','?select=id,name,tone,prompt,voice_male,voice_female,is_default&order=created_at.asc').catch(()=>[])):[];
   const builtins=Object.entries(PERSONAS).map(([k,v])=>({id:k,name:v.name||(k[0].toUpperCase()+k.slice(1)),tone:v.tone||k,prompt:v.prompt,voice_male:v.voiceMale,voice_female:v.voiceFemale,speaking_rate:v.speakingRate||1.0,builtin:true,is_default:k==='jarvis'}));
   return json([...builtins,...customList.map(c=>({...c,builtin:false}))],200,origin);
 }
@@ -1279,7 +1281,7 @@ if(url.pathname==='/chat'&&request.method==='POST'){
   }
 
  let chatOwnerId=null;
- if(!isMemoryDisabled(env)){
+ if(!isWebPreview&&!isMemoryDisabled(env)){
   try{
    chatOwnerId=resolveOwnerId(env);
   }catch(err){
