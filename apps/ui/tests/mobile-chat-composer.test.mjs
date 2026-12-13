@@ -23,7 +23,9 @@ test('chat errors are visible beside the composer and wake-word listening is des
   assert.match(hud, /\{error && \(/);
   assert.match(page, /error=\{error\}/);
   assert.match(page, /Boolean\(window\.jarvis \|\| window\.irfan\)/);
-  assert.ok(page.includes("const browserApiUrl = savedApiUrl && /^https:\\/\\//i.test(savedApiUrl) ? savedApiUrl : cloudApiUrl;"));
+  assert.ok(page.includes("setApiUrl('https://fahad-s-studio.notxfahad.workers.dev');"));
+  const settings = await readFile(new URL('../components/SettingsPanel.tsx', import.meta.url), 'utf8');
+  assert.match(settings, /readOnly=\{!native\}/);
   const settings = await readFile(new URL('../components/SettingsPanel.tsx', import.meta.url), 'utf8');
   assert.ok(settings.includes('{native && ('));
   assert.ok(settings.includes('Local Worker (127.0.0.1:8787)'));
