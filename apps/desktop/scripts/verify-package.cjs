@@ -10,6 +10,9 @@ assert.ok(fs.existsSync(pkg),'Missing installed app.asar');
 assert.ok(fs.existsSync(path.join(resources,'ui','index.html')),'Bundled UI index.html missing from resources');
 assert.ok(fs.existsSync(path.join(resources,'ui','_next')),'Next.js runtime assets absent from installed resources');
 assert.ok(fs.existsSync(path.join(resources,'scripts','tools.ps1')),'Windows tool helper missing');
+assert.ok(fs.existsSync(path.join(resources,'setup-ffmpeg.ps1')),'FFmpeg setup and verification helper missing');
+assert.ok(fs.existsSync(path.join(resources,'wake-engine','openwakeword_service.py')),'Local wake engine service missing');
+assert.ok(fs.existsSync(path.join(resources,'wake-engine','install-wake-engine.ps1')),'Local wake engine installer missing');
 assert.ok(fs.readdirSync(out).some(x=>x.endsWith('.exe')),'Windows executable missing');
 const files=asar.listPackage(pkg).map(x=>x.replace(/\\/g,'/'));
 for(const required of ['dist/main.js','dist/preload.js','dist/whatsapp.js','dist/local-agent.js',
