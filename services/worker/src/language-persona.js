@@ -309,18 +309,15 @@ export function getTtsStyleFor(language = 'en', tone = 'formal') {
 
 export function getTtsLanguageCode(language = 'en') {
   const codes = {
-    ur: 'ur',
-    'ur-latn': 'ur',
     hi: 'hi-IN',
-    ps: 'ps',
     ar: 'ar-XA',
     es: 'es-US',
     fr: 'fr-FR',
     de: 'de-DE',
     en: 'en-US'
   };
-  // Mixed-language turns should be auto-detected so language switching stays natural.
-  if (language === 'ur-latn-en') return null;
+  // Gemini detects Urdu (including Roman Urdu), Pashto, and mixed turns from the transcript.
+  // Keep these on auto-detect: the current explicit locale list does not define ur or ps.
   return codes[language] || null;
 }
 
