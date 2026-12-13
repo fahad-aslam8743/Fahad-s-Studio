@@ -739,12 +739,15 @@ const owner=isOwnerRequest(request,env);
 const paired=owner?null:await authorizeDevice(env,auth);
 const isRedeem=url.pathname==='/devices/redeem';
 if(!owner&&!paired&&!isRedeem)return json({error:'Unauthorized'},401,origin);
+if(paired&&url.pathname==='/email/send-preapproved')return json({error:'Owner authorization required for pre-approved Gmail sending'},403,origin);
 if(isWebPreview&&!((url.pathname==='/personas'&&request.method==='GET')||(['\/chat','\/tts','\/tts\/stream','\/stt'].some(route=>url.pathname===route)&&request.method==='POST')))return json({error:'This JARVIS web preview is restricted to cloud chat and browser speech testing. Email, WhatsApp, task scheduling, memory, device pairing, video generation, publishing and other integrations are disabled here. Use the installed Windows app for those features.'},403,origin);
 if(paired&&!/^\/(?:chat|tts|stt|personas(?:\/|$)|memories(?:\/|$)|tasks(?:\/|$)|email\/|video\/|youtube\/|devices(?:\/|$)|relay\/)/.test(url.pathname))return json({error:'Mobile session cannot access this endpoint'},403,origin);
 if(paired&&url.pathname.startsWith('/devices/pair'))return json({error:'Only the desktop owner can pair more devices'},403,origin);
 const maxBodyBytes=url.pathname==='/stt'?12*1024*1024:128*1024;
 const declaredLen=Number(request.headers.get('content-length')||0);
 if(Number.isFinite(declaredLen)&&declaredLen>maxBodyBytes)return json({error:'Request payload too large'},413,origin);
+const actualBodyBytes=await request.clone().arrayBuffer().then(body=>body.byteLength).catch(()=>maxBodyBytes+1);
+if(actualBodyBytes>maxBodyBytes)return json({error:'Request payload too large'},413,origin);
 try{
  if(url.pathname==='/publish/instagram/upload-ticket'&&request.method==='POST'){
   const objectPath=crypto.randomUUID()+'.mp4';
@@ -867,6 +870,11 @@ if(url.pathname==='/tasks'&&request.method==='POST'){
   const executionTarget=b.execution_target||'any';
   if(!['any','pc'].includes(executionTarget))return json({error:'Unsupported execution_target for this Windows-first release'},400,origin);
   if(b.action_config!==undefined&&(!b.action_config||typeof b.action_config!=='object'||Array.isArray(b.action_config)))return json({error:'action_config must be an object'},400,origin);
+  if(paired){
+    if(!['reminder','app_launch','browser_open'].includes(b.action_type))return json({error:'Paired devices may only create reminders, app launches, and browser opens'},403,origin);
+    const cfg=b.action_config||{};
+    if(['pre_approved','content_hash','approval_hash','approved','approval'].some(key=>Object.prototype.hasOwnProperty.call(cfg,key)))return json({error:'Paired devices cannot create approval-bearing tasks'},403,origin);
+  }
   const row={
     id:b.id||crypto.randomUUID(),
     title:b.title.trim(),description:b.description?String(b.description).slice(0,2000):null,
@@ -882,6 +890,8 @@ if(url.pathname==='/tasks'&&request.method==='POST'){
   const created=await db(env,'jarvis_scheduled_tasks','POST','',row);
   return json(created[0]||row,201,origin);
 }
+if(paired&&url.pathname==='/tasks/due')return json({error:'Owner authorization required'},403,origin);
+if(paired&&url.pathname.startsWith('/tasks/')&&(url.pathname.endsWith('/claim')||url.pathname.endsWith('/complete')))return json({error:'Owner authorization required'},403,origin);
 if(url.pathname==='/tasks/due'&&request.method==='GET'){
   if(!env.SUPABASE_URL||!env.SUPABASE_SERVICE_ROLE_KEY)return json({error:'Scheduler database is not configured'},503,origin);
   const now=new Date().toISOString();
@@ -1015,6 +1025,9 @@ if(url.pathname.startsWith('/tasks/')){
   if(request.method==='DELETE'){await db(env,'jarvis_scheduled_tasks','DELETE','?id=eq.'+id);return json({deleted:true},200,origin);}
   if(request.method==='PATCH'||request.method==='PUT'){
     const b=await request.json();
+    const existingRows=await db(env,'jarvis_scheduled_tasks','GET','?id=eq.'+id+'&select=action_type,action_config&limit=1');
+    if(!existingRows.length)return json({error:'Task not found'},404,origin);
+    const storedActionType=existingRows[0].action_type;
     const update={updated_at:new Date().toISOString()};
     if(b.status&&['active','paused','completed','cancelled'].includes(b.status))update.status=b.status;
     if(b.title)update.title=String(b.title).slice(0,200);
@@ -1026,18 +1039,18 @@ if(url.pathname.startsWith('/tasks/')){
       if(cfg.pre_approved&&cfg.content_hash){
         let expected=null;
         const te=new TextEncoder();
-        if(b.action_type==='whatsapp_send'||cfg.channel==='whatsapp'){
+        if((storedActionType||b.action_type)==='whatsapp_send'||cfg.channel==='whatsapp'){
           const normTo=String(cfg.to||'').trim().replace(/[ +()-]/g,'');
           const normBody=String(cfg.body||'').trim();
           const buf=await crypto.subtle.digest('SHA-256',te.encode('whatsapp:'+normTo+':'+normBody));
           expected=Array.from(new Uint8Array(buf)).map(x=>x.toString(16).padStart(2,'0')).join('');
-        } else if(b.action_type==='gmail_send'||cfg.channel==='gmail'){
+        } else if((storedActionType||b.action_type)==='gmail_send'||cfg.channel==='gmail'){
           const normTo=String(cfg.to||'').trim().toLowerCase();
-          const normSub=String(cfg.subject||'').trim();
-          const normBody=String(cfg.body||'').trim();
+          const normSub=String(cfg.subject||'').replace(/\s+/g,' ').trim();
+          const normBody=String(cfg.body||'').replace(/\s+/g,' ').trim();
           const buf=await crypto.subtle.digest('SHA-256',te.encode('gmail:'+normTo+':'+normSub+':'+normBody));
           expected=Array.from(new Uint8Array(buf)).map(x=>x.toString(16).padStart(2,'0')).join('');
-        } else if(b.action_type==='publish'||cfg.channel==='publish'){
+        } else if((storedActionType||b.action_type)==='publish'||cfg.channel==='publish'){
           const normPlatform=String(cfg.platform||'').trim().toLowerCase();
           const normFile=String(cfg.video_file||cfg.file||'').trim();
           const normTitle=String(cfg.title||'').trim();
