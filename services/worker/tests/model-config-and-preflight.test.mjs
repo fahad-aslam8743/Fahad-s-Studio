@@ -141,8 +141,8 @@ test('verifyGeminiModels sends API key exclusively via x-goog-api-key header (ne
         headers: {'content-type': 'application/json'}
       });
     }
-    if (u.includes('/v1beta/interactions')) {
-      return new Response(JSON.stringify({error: {message: 'interactions tts unavailable'}}), {status: 404});
+    if (u.includes('/models/gemini-3.8-flash-tts:generateContent')) {
+      return new Response(JSON.stringify({error: {message: 'primary TTS unavailable'}}), {status: 404});
     }
     return new Response(JSON.stringify({candidates: [{content: {parts: [{text: 'ok'}]}}]}), {
       status: 200,
@@ -162,7 +162,7 @@ test('verifyGeminiModels sends API key exclusively via x-goog-api-key header (ne
     const ttsResult = results.find(r => r.role === 'text-to-speech');
     assert.equal(ttsResult.verified, false, 'Primary TTS must NOT be marked verified when fallback was needed');
     assert.equal(ttsResult.usedFallback, true);
-    assert.equal(ttsResult.fallbackModel, 'gemini-3.1-flash-tts-preview');
+    assert.equal(ttsResult.fallbackModel, 'gemini-3.8-flash-lite-tts');
   } finally {
     globalThis.fetch = oldFetch;
   }
