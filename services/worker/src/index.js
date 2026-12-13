@@ -897,7 +897,7 @@ if(url.pathname==='/tasks'&&request.method==='POST'){
   if(paired){
     if(!['reminder','app_launch','browser_open'].includes(b.action_type))return json({error:'Paired devices may only create reminders, app launches, and browser opens'},403,origin);
     const cfg=b.action_config||{};
-    if(['pre_approved','content_hash','approval_hash','approved','approval'].some(key=>Object.prototype.hasOwnProperty.call(cfg,key)))return json({error:'Paired devices cannot create approval-bearing tasks'},403,origin);
+    if(['pre_approved','content_hash','approval_hash','approved','approval','invalidated_reason'].some(key=>Object.prototype.hasOwnProperty.call(cfg,key)))return json({error:'Paired devices cannot create approval-bearing tasks'},403,origin);
   }
   const row={
     id:b.id||crypto.randomUUID(),
@@ -1062,7 +1062,7 @@ if(url.pathname.startsWith('/tasks/')){
       if(paired)return json({error:'Paired devices cannot modify task action configuration or approval state'},403,origin);
       update.pending_run_id=null;update.retry_count=0;
       const cfg={...b.action_config};
-      if(cfg.pre_approved&&cfg.content_hash){
+      if(cfg.pre_approved){
         let expected=null;
         const te=new TextEncoder();
         if((storedActionType||b.action_type)==='whatsapp_send'||cfg.channel==='whatsapp'){
