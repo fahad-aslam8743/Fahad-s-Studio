@@ -258,6 +258,9 @@ test('Worker /tts/stream sends an accent style for the selected language and cor
   let sentBody = null;
 
   globalThis.fetch = async (url, options = {}) => {
+    if (String(url).includes('jarvis_daily_ai_check')) {
+      return new Response('true', {status: 200});
+    }
     if (String(url).includes(':streamGenerateContent')) {
       sentBody = JSON.parse(options.body);
       const payload = JSON.stringify({
