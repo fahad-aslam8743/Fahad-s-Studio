@@ -117,7 +117,7 @@ export default function SettingsPanel({
           />
         </label>
         <label className="block text-xs font-semibold text-cyan-300">
-          API Access Token (Windows Encrypted)
+          {native ? 'API Access Token (Windows Encrypted)' : 'API Access Token (saved in this browser)'}
           <input
             type="password"
             className="input block w-full mt-1 font-mono text-xs"
@@ -133,9 +133,22 @@ export default function SettingsPanel({
           className="btn text-xs bg-cyan-900 border-cyan-500 text-white font-bold"
           onClick={() => void handleSaveCredentials()}
         >
-          Save to Windows Credentials
+          {native ? 'Save to Windows Credentials' : 'Save browser settings'}
         </button>
         {saveStatus && <span className="text-xs text-emerald-400 font-mono">{saveStatus}</span>}
+        {!native && token && (
+          <button
+            type="button"
+            className="btn text-xs border-red-800 text-red-300"
+            onClick={() => {
+              try { localStorage.removeItem('jarvis_token'); } catch {}
+              setToken('');
+              setSaveStatus('Browser token cleared');
+            }}
+          >
+            Forget browser token
+          </button>
+        )}
       </div>
 
       <DesktopPermissions />
