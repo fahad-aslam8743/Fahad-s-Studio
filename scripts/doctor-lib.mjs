@@ -166,53 +166,33 @@ async function probeEmbedOperation(fetchImpl, apiKey, modelId, expectedDims) {
 }
 
 async function probeTtsOperation(fetchImpl, apiKey, modelId) {
-  if (/(?:preview-tts|tts-preview)$/i.test(modelId)) {
-    const res = await fetchImpl(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent`,
-      {
-        method: 'POST',
-        headers: {'content-type': 'application/json', 'x-goog-api-key': apiKey},
-        body: JSON.stringify({
-          contents: [{parts: [{text: 'ping'}]}],
-          generationConfig: {
-            responseModalities: ['AUDIO'],
-            speechConfig: {voiceConfig: {prebuiltVoiceConfig: {voiceName: 'Puck'}}}
-          }
-        }),
-        signal: AbortSignal.timeout(8000)
-      }
-    );
-    if (!res.ok) {
-      const txt = await res.text().catch(() => '');
-      let msg = txt;
-      try { msg = JSON.parse(txt)?.error?.message || txt; } catch {}
-      throw new Error(`HTTP ${res.status}: ${safeErrSummary(msg)}`);
-    }
-    return true;
-  }
-
-  if (/tts/i.test(modelId)) {
-    const res = await fetchImpl('https://generativelanguage.googleapis.com/v1beta/interactions', {
+  const res = await fetchImpl(
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent`,
+    {
       method: 'POST',
-      headers: {'content-type': 'application/json', 'x-goog-api-key': apiKey, 'Api-Revision': '2026-05-20'},
+      headers: {'content-type': 'application/json', 'x-goog-api-key': apiKey},
       body: JSON.stringify({
-        model: modelId,
-        input: 'ping',
-        response_format: {type: 'audio'},
-        generation_config: {speech_config: [{voice: 'Puck'}]}
+        contents: [{
+          role: 'user',
+          parts: [{
+            text: 'ping',
+            speechMetadata: {style: 'Speak clearly in a natural English accent.'}
+          }]
+        }],
+        generationConfig: {
+          responseModalities: ['AUDIO'],
+          speechConfig: {voiceConfig: {voice: 'Puck'}}
+        }
       }),
       signal: AbortSignal.timeout(8000)
-    });
-    if (!res.ok) {
-      const txt = await res.text().catch(() => '');
-      let msg = txt;
-      try { msg = JSON.parse(txt)?.error?.message || txt; } catch {}
-      throw new Error(`HTTP ${res.status}: ${safeErrSummary(msg)}`);
     }
-    return true;
+  );
+  if (!res.ok) {
+    const txt = await res.text().catch(() => '');
+    let msg = txt;
+    try { msg = JSON.parse(txt)?.error?.message || txt; } catch {}
+    throw new Error(`HTTP ${res.status}: ${safeErrSummary(msg)}`);
   }
-
-  await probeGenerateOperation(fetchImpl, apiKey, modelId);
   return true;
 }
 
