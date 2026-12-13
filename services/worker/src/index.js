@@ -1049,6 +1049,7 @@ if(url.pathname.startsWith('/tasks/')){
   if(request.method==='DELETE'){await db(env,'jarvis_scheduled_tasks','DELETE','?id=eq.'+id);return json({deleted:true},200,origin);}
   if(request.method==='PATCH'||request.method==='PUT'){
     const b=await request.json();
+    if(paired&&b.action_config!==undefined)return json({error:'Paired devices cannot modify task action configuration or approval state'},403,origin);
     const existingRows=await db(env,'jarvis_scheduled_tasks','GET','?id=eq.'+id+'&select=action_type,action_config&limit=1');
     if(!existingRows.length)return json({error:'Task not found'},404,origin);
     const storedActionType=existingRows[0].action_type;
