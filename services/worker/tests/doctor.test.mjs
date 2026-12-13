@@ -11,7 +11,7 @@ const VALID_ENV = {
   GEMINI_FALLBACK_MODEL: 'gemini-2.5-flash-lite',
   GEMINI_EMBED_MODEL: 'gemini-embedding-001',
   GEMINI_STT_MODEL: 'gemini-2.5-flash',
-  GEMINI_TTS_MODEL: 'gemini-2.5-flash-preview-tts',
+  GEMINI_TTS_MODEL: 'gemini-3.8-flash-tts',
   SUPABASE_URL: 'https://iqqszfuyyhagdovfzzqd.supabase.co',
   SUPABASE_SERVICE_ROLE_KEY: 'test_supabase_service_role_secret_never_print',
   JARVIS_OWNER_ID: 'owner-irfan',
@@ -147,8 +147,8 @@ test('Doctor reports READY (exit 0) with valid hardened schema + models and NEVE
 test('Doctor reports READY WITH OPTIONAL WARNINGS (exit 0) when optional integrations are absent or TTS uses fallback', async () => {
   const mock = makeDoctorMockFetch({
     onGemini: async (u) => {
-      if (u.includes('/v1beta/interactions')) {
-        return new Response(JSON.stringify({error: {message: 'not enabled'}}), {status: 404});
+      if (u.includes('/models/gemini-3.8-flash-tts:generateContent')) {
+        return new Response(JSON.stringify({error: {message: 'primary TTS unavailable'}}), {status: 404});
       }
       if (u.includes(':embedContent')) {
         return new Response(JSON.stringify({embedding: {values: new Array(768).fill(0.01)}}), {status: 200});
@@ -172,7 +172,7 @@ test('Doctor reports READY WITH OPTIONAL WARNINGS (exit 0) when optional integra
 
   assert.equal(res.status, 'READY WITH OPTIONAL WARNINGS');
   assert.equal(res.exitCode, 0);
-  assert.ok(res.optionalWarnings.some(w => w.includes('fallback "gemini-3.1-flash-tts-preview" verified')));
+  assert.ok(res.optionalWarnings.some(w => w.includes('fallback "gemini-3.8-flash-lite-tts" verified')));
 });
 
 test('Doctor reports BLOCKED (exit 1) when hardened memory schema, RPC, signature, RLS, or policy is missing/incorrect', async () => {
