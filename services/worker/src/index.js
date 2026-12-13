@@ -384,6 +384,7 @@ const langHint={
   'ur-latn-en':'Mixed English and Roman Urdu',
   hi:'Hindi',
   ar:'Arabic',
+  ps:'Pashto',
   es:'Spanish',
   fr:'French',
   de:'German',
@@ -1544,9 +1545,9 @@ if(url.pathname==='/stt'&&request.method==='POST'){
   const b=await request.json();
   const pinnedSttLang = b.language && b.language !== 'auto' && b.language !== 'en' ? b.language : null;
   const langHintText = pinnedSttLang
-    ? ` Audio is likely spoken in ${langHint[pinnedSttLang] || pinnedSttLang}, English, Urdu, or Roman Urdu.`
-    : ' Audio may be spoken in English, Urdu (Arabic script or Roman Urdu), Hindi, or mixed bilingual speech.';
-  const prompt = `Transcribe verbatim in the exact language and script spoken without translating.${langHintText} If spoken in Urdu or Hindi, write natural Roman Urdu/Urdu cleanly rather than forcing English phonetic spelling. Output only the exact transcript.`;
+    ? ` Audio is likely spoken in ${langHint[pinnedSttLang] || pinnedSttLang}, English, Urdu, Roman Urdu, Hindi, or Pashto.`
+    : ' Audio may be spoken in English, Urdu (Arabic script or Roman Urdu), Hindi, Pashto, or mixed bilingual speech.';
+  const prompt = `Transcribe verbatim in the exact language and script spoken without translating.${langHintText} If spoken in Urdu or Hindi, preserve its natural script and pronunciation; if spoken in Pashto, transcribe in Pashto script without translating it into Urdu. Output only the exact transcript.`;
   const r=await gemini(env,resolveGeminiModels(env).stt,{
     contents:[{parts:[{inline_data:{mime_type:b.mime,data:b.audio}},{text:prompt}]}]
   },15000);
