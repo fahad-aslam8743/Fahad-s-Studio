@@ -2,362 +2,272 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../src/index.js';
 
-test('/tts/stream rejects invalid or oversized text', async () => {
-  const env = {
-    APP_TOKEN: 'test-token-min-32-chars-long-secure-key',
-    GEMINI_API_KEY: 'test-key',
-    SUPABASE_URL: 'https://fake.supabase.co',
-    SUPABASE_SERVICE_ROLE_KEY: 'test-service-key'
-  };
-  const headers = {
-    'authorization': 'Bearer test-token-min-32-chars-long-secure-key',
-    'content-type': 'application/json',
-    'origin': 'http://localhost:3000'
-  };
+const APP_TOKEN = 'test-token-min-32-chars-long-secure-key';
+const ENV = {
+  APP_TOKEN,
+  GEMINI_API_KEY: 'test-key',
+  SUPABASE_URL: 'https://fake.supabase.co',
+  SUPABASE_SERVICE_ROLE_KEY: 'test-service-key',
+  GEMINI_TTS_MODEL: 'gemini-3.8-flash-tts'
+};
 
-  const empty = await worker.fetch(new Request('https://worker.test/tts/stream', {
+function ttsRequest(path, body) {
+  return new Request('https://worker.test' + path, {
     method: 'POST',
-    headers,
-    body: JSON.stringify({ text: '' })
-  }), env);
+    headers: {
+      authorization: 'Bearer ' + APP_TOKEN,
+      'content-type': 'application/json',
+      origin: 'http://localhost:3000'
+    },
+    body: JSON.stringify(body)
+  });
+}
+
+function sseAudio(data, trailingBlankLine = true) {
+  const event = 'data: ' + JSON.stringify({
+    candidates: [{
+      content: {
+        parts: [{inlineData: {mimeType: 'audio/l16;rate=24000', data}}]
+      }
+    }]
+  });
+  return event + (trailingBlankLine ? '\n\n' : '');
+}
+
+test('/tts/stream rejects invalid or oversized text', async () => {
+  const empty = await worker.fetch(ttsRequest('/tts/stream', {text: ''}), ENV);
   assert.equal(empty.status, 400);
 
-  const tooLong = await worker.fetch(new Request('https://worker.test/tts/stream', {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({ text: 'a'.repeat(3000) })
-  }), env);
+  const tooLong = await worker.fetch(ttsRequest('/tts/stream', {text: 'a'.repeat(3000)}), ENV);
   assert.equal(tooLong.status, 400);
 });
 
-test('/tts/stream streams audio chunks from Gemini Interactions API', async () => {
+test('/tts/stream uses language-specific speech metadata and streams Gemini PCM', async () => {
   const oldFetch = globalThis.fetch;
-  let requestedBody;
-  
-  const mockPcmChunk = Buffer.from([0, 1, 2, 3]).toString('base64');
-  const upstreamSse = [
-    `data: {"event_type":"step.delta","delta":{"type":"audio","data":"${mockPcmChunk}"}}\n\n`,
-    `data: {"event_type":"step.completed"}\n\n`,
-    `data: [DONE]\n\n`
-  ].join('');
+  const audio = Buffer.from([0, 1, 2, 3]).toString('base64');
+  let requestedUrl = '';
+  let requestedBody = null;
 
-  globalThis.fetch = async (url, opts = {}) => {
-    const u = String(url);
-    if (u.includes('jarvis_daily_ai_check')) {
-      return new Response('true', { status: 200, headers: { 'content-type': 'application/json' } });
+  globalThis.fetch = async (url, options = {}) => {
+    const value = String(url);
+    if (value.includes('jarvis_daily_ai_check')) {
+      return new Response('true', {status: 200});
     }
-    if (u.includes('generativelanguage.googleapis.com/v1beta/interactions')) {
-      requestedBody = JSON.parse(opts.body);
-      return new Response(new ReadableStream({
-        start(controller) {
-          controller.enqueue(new TextEncoder().encode(upstreamSse));
-          controller.close();
-        }
-      }), {
+    if (value.includes(':streamGenerateContent')) {
+      requestedUrl = value;
+      requestedBody = JSON.parse(options.body);
+      return new Response(sseAudio(audio), {
         status: 200,
-        headers: { 'content-type': 'text/event-stream' }
+        headers: {'content-type': 'text/event-stream'}
       });
     }
-    return oldFetch(url, opts);
+    return oldFetch(url, options);
   };
 
   try {
-    const env = {
-      APP_TOKEN: 'test-token-min-32-chars-long-secure-key',
-      GEMINI_API_KEY: 'test-key',
-      SUPABASE_URL: 'https://fake.supabase.co',
-      SUPABASE_SERVICE_ROLE_KEY: 'test-service-key',
-      GEMINI_TTS_MODEL: 'gemini-3.8-flash-tts'
-    };
-    const res = await worker.fetch(new Request('https://worker.test/tts/stream', {
-      method: 'POST',
-      headers: {
-        'authorization': 'Bearer test-token-min-32-chars-long-secure-key',
-        'content-type': 'application/json',
-        'origin': 'http://localhost:3000'
-      },
-      body: JSON.stringify({
-        text: 'Good morning, sir. Systems are online.',
-        voice: 'Puck'
-      })
-    }), env);
+    const res = await worker.fetch(ttsRequest('/tts/stream', {
+      text: 'جی بالکل، میں آپ کی مدد کر سکتا ہوں۔',
+      language: 'ur',
+      gender: 'male',
+      tone: 'formal'
+    }), ENV);
 
     assert.equal(res.status, 200);
-    assert.equal(res.headers.get('content-type')?.includes('text/event-stream'), true);
-    assert.equal(requestedBody.stream, true);
-    assert.equal(requestedBody.model, 'gemini-3.8-flash-tts');
-    assert.equal(requestedBody.input, 'Good morning, sir. Systems are online.');
+    assert.match(requestedUrl, /gemini-3\.8-flash-tts:streamGenerateContent\?alt=sse/);
+    const part = requestedBody.contents[0].parts[0];
+    assert.equal(part.text, 'جی بالکل، میں آپ کی مدد کر سکتا ہوں۔');
+    assert.match(part.speechMetadata.style, /native Pakistani Urdu accent/i);
+    assert.match(part.speechMetadata.style, /Do not pronounce Urdu with English phonology/i);
+    assert.deepEqual(requestedBody.generationConfig.responseModalities, ['AUDIO']);
+    assert.equal(requestedBody.generationConfig.speechConfig.voiceConfig.voice, 'Puck');
 
-    const bodyText = await res.text();
-    assert.equal(bodyText.includes('event: meta'), true);
-    assert.equal(bodyText.includes('"format":"audio/l16"'), true);
-    assert.equal(bodyText.includes('event: chunk'), true);
-    assert.equal(bodyText.includes(mockPcmChunk), true);
-    assert.equal(bodyText.includes('event: done'), true);
+    const output = await res.text();
+    assert.match(output, /event: meta/);
+    assert.match(output, /event: chunk/);
+    assert.ok(output.includes(audio));
+    assert.match(output, /event: done/);
+    assert.match(output, /"language":"ur"/);
   } finally {
     globalThis.fetch = oldFetch;
   }
 });
 
-test('unary /tts remains compatible as fallback', async () => {
+test('/tts/stream detects Pashto and applies Pashto-native pronunciation instructions', async () => {
   const oldFetch = globalThis.fetch;
-  const mockPcm = Buffer.from([10, 20, 30, 40]).toString('base64');
-  
-  globalThis.fetch = async (url, opts = {}) => {
-    const u = String(url);
-    if (u.includes('jarvis_daily_ai_check')) {
-      return new Response('true', { status: 200, headers: { 'content-type': 'application/json' } });
-    }
-    if (u.includes('generativelanguage.googleapis.com/v1beta/interactions')) {
-      return new Response(JSON.stringify({
-        output_audio: { data: mockPcm }
-      }), {
+  let requestedPart = null;
+  const audio = Buffer.from([4, 3, 2, 1]).toString('base64');
+
+  globalThis.fetch = async (url, options = {}) => {
+    const value = String(url);
+    if (value.includes('jarvis_daily_ai_check')) return new Response('true', {status: 200});
+    if (value.includes(':streamGenerateContent')) {
+      requestedPart = JSON.parse(options.body).contents[0].parts[0];
+      return new Response(sseAudio(audio), {
         status: 200,
-        headers: { 'content-type': 'application/json' }
+        headers: {'content-type': 'text/event-stream'}
       });
     }
-    return oldFetch(url, opts);
+    return oldFetch(url, options);
   };
 
   try {
-    const env = {
-      APP_TOKEN: 'test-token-min-32-chars-long-secure-key',
-      GEMINI_API_KEY: 'test-key',
-      SUPABASE_URL: 'https://fake.supabase.co',
-      SUPABASE_SERVICE_ROLE_KEY: 'test-service-key'
-    };
-    const res = await worker.fetch(new Request('https://worker.test/tts', {
-      method: 'POST',
-      headers: {
-        'authorization': 'Bearer test-token-min-32-chars-long-secure-key',
-        'content-type': 'application/json',
-        'origin': 'http://localhost:3000'
-      },
-      body: JSON.stringify({
-        text: 'Fallback test',
-        voice: 'Kore'
-      })
-    }), env);
-
+    const res = await worker.fetch(ttsRequest('/tts/stream', {
+      text: 'زه له تاسو سره په پښتو خبرې کوم.',
+      gender: 'male'
+    }), ENV);
     assert.equal(res.status, 200);
+    assert.match(requestedPart.speechMetadata.style, /native Pashto/i);
+    assert.match(requestedPart.speechMetadata.style, /not with an Urdu or English accent/i);
+    assert.match(await res.text(), /"language":"ps"/);
+  } finally {
+    globalThis.fetch = oldFetch;
+  }
+});
+
+test('/tts/stream retries the current Lite model when the primary TTS model is rate-limited', async () => {
+  const oldFetch = globalThis.fetch;
+  const audio = Buffer.from([1, 2, 3, 4]).toString('base64');
+  const requestedModels = [];
+
+  globalThis.fetch = async (url, options = {}) => {
+    const value = String(url);
+    if (value.includes('jarvis_daily_ai_check')) return new Response('true', {status: 200});
+    if (value.includes(':streamGenerateContent')) {
+      const model = value.match(/models\/([^:]+):/)?.[1];
+      requestedModels.push(model);
+      if (model === 'gemini-3.8-flash-tts') return new Response('quota exceeded', {status: 429});
+      return new Response(sseAudio(audio), {
+        status: 200,
+        headers: {'content-type': 'text/event-stream'}
+      });
+    }
+    return oldFetch(url, options);
+  };
+
+  try {
+    const res = await worker.fetch(ttsRequest('/tts/stream', {
+      text: 'नमस्ते, मैं आपकी सहायता कर सकता हूँ।',
+      language: 'hi'
+    }), ENV);
+    assert.equal(res.status, 200);
+    assert.deepEqual(requestedModels, ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts']);
+    assert.match(await res.text(), /"language":"hi"/);
+  } finally {
+    globalThis.fetch = oldFetch;
+  }
+});
+
+test('/tts/stream flushes final Gemini audio event without a trailing blank line', async () => {
+  const oldFetch = globalThis.fetch;
+  const audio = Buffer.from([9, 8, 7, 6]).toString('base64');
+
+  globalThis.fetch = async (url, options = {}) => {
+    const value = String(url);
+    if (value.includes('jarvis_daily_ai_check')) return new Response('true', {status: 200});
+    if (value.includes(':streamGenerateContent')) {
+      return new Response(sseAudio(audio, false), {
+        status: 200,
+        headers: {'content-type': 'text/event-stream'}
+      });
+    }
+    return oldFetch(url, options);
+  };
+
+  try {
+    const res = await worker.fetch(ttsRequest('/tts/stream', {
+      text: 'میں حاضر ہوں۔',
+      language: 'ur'
+    }), ENV);
+    assert.equal(res.status, 200);
+    const output = await res.text();
+    assert.ok(output.includes(audio));
+    assert.match(output, /event: done/);
+  } finally {
+    globalThis.fetch = oldFetch;
+  }
+});
+
+test('/tts/stream falls back to unary GenerateContent while preserving native accent metadata', async () => {
+  const oldFetch = globalThis.fetch;
+  const audio = Buffer.from([10, 20, 30, 40]).toString('base64');
+  let capturedBody = null;
+  let streamAttempts = 0;
+
+  globalThis.fetch = async (url, options = {}) => {
+    const value = String(url);
+    if (value.includes('jarvis_daily_ai_check')) return new Response('true', {status: 200});
+    if (value.includes(':streamGenerateContent')) {
+      streamAttempts++;
+      return new Response('upstream unavailable', {status: 503});
+    }
+    if (value.includes(':generateContent')) {
+      capturedBody = JSON.parse(options.body);
+      return new Response(JSON.stringify({
+        candidates: [{
+          content: {
+            parts: [{inlineData: {mimeType: 'audio/wav', data: audio}}]
+          }
+        }]
+      }), {status: 200, headers: {'content-type': 'application/json'}});
+    }
+    return oldFetch(url, options);
+  };
+
+  try {
+    const res = await worker.fetch(ttsRequest('/tts/stream', {
+      text: 'میں آپ کی مدد کے لیے حاضر ہوں۔',
+      language: 'ur'
+    }), ENV);
+    assert.equal(res.status, 200);
+    assert.equal(streamAttempts, 2);
+    const part = capturedBody.contents[0].parts[0];
+    assert.equal(part.text, 'میں آپ کی مدد کے لیے حاضر ہوں۔');
+    assert.match(part.speechMetadata.style, /native Pakistani Urdu accent/i);
+    const output = await res.text();
+    assert.ok(output.includes(audio));
+    assert.match(output, /"fallback":true/);
+  } finally {
+    globalThis.fetch = oldFetch;
+  }
+});
+
+test('unary /tts uses the current Gemini GenerateContent API and language accent metadata', async () => {
+  const oldFetch = globalThis.fetch;
+  const audio = Buffer.from([10, 20, 30, 40]).toString('base64');
+  let capturedBody = null;
+  let capturedUrl = '';
+
+  globalThis.fetch = async (url, options = {}) => {
+    const value = String(url);
+    if (value.includes('jarvis_daily_ai_check')) return new Response('true', {status: 200});
+    if (value.includes(':generateContent')) {
+      capturedUrl = value;
+      capturedBody = JSON.parse(options.body);
+      return new Response(JSON.stringify({
+        candidates: [{
+          content: {
+            parts: [{inlineData: {mimeType: 'audio/wav', data: audio}}]
+          }
+        }]
+      }), {status: 200, headers: {'content-type': 'application/json'}});
+    }
+    return oldFetch(url, options);
+  };
+
+  try {
+    const res = await worker.fetch(ttsRequest('/tts', {
+      text: 'नमस्ते',
+      language: 'hi',
+      voice: 'Kore'
+    }), ENV);
+    assert.equal(res.status, 200);
+    assert.match(capturedUrl, /gemini-3\.8-flash-tts:generateContent/);
+    assert.equal(capturedBody.contents[0].parts[0].text, 'नमस्ते');
+    assert.match(capturedBody.contents[0].parts[0].speechMetadata.style, /native Hindi accent/i);
     const data = await res.json();
-    assert.equal(data.pcm, mockPcm);
-    assert.equal(data.sampleRate, 24000);
-    assert.equal(data.channels, 1);
-  } finally {
-    globalThis.fetch = oldFetch;
-  }
-});
-
-test('/tts/stream falls back to gemini-2.5-flash-preview-tts when /interactions stream fails', async () => {
-  const oldFetch = globalThis.fetch;
-  const fallbackPcm = Buffer.from([1, 2, 3, 4]).toString('base64');
-
-  globalThis.fetch = async (url, opts = {}) => {
-    const u = String(url);
-    if (u.includes('jarvis_daily_ai_check')) {
-      return new Response('true', { status: 200, headers: { 'content-type': 'application/json' } });
-    }
-    if (u.includes('/v1beta/interactions')) {
-      return new Response('upstream overloaded', { status: 503 });
-    }
-    if (u.includes('gemini-3.1-flash-tts-preview:generateContent')) {
-      return new Response('model temporarily unavailable', { status: 503 });
-    }
-    if (u.includes('gemini-2.5-flash-preview-tts:generateContent')) {
-      return new Response(JSON.stringify({
-        candidates: [{
-          content: {
-            parts: [{ inlineData: { mimeType: 'audio/wav', data: fallbackPcm } }]
-          }
-        }]
-      }), { status: 200, headers: { 'content-type': 'application/json' } });
-    }
-    return oldFetch(url, opts);
-  };
-
-  try {
-    const env = {
-      APP_TOKEN: 'test-token-min-32-chars-long-secure-key',
-      GEMINI_API_KEY: 'test-key',
-      SUPABASE_URL: 'https://fake.supabase.co',
-      SUPABASE_SERVICE_ROLE_KEY: 'test-service-key'
-    };
-    const res = await worker.fetch(new Request('https://worker.test/tts/stream', {
-      method: 'POST',
-      headers: {
-        'authorization': 'Bearer test-token-min-32-chars-long-secure-key',
-        'content-type': 'application/json',
-        'origin': 'http://localhost:3000'
-      },
-      body: JSON.stringify({ text: 'جی بالکل', language: 'ur' })
-    }), env);
-    assert.equal(res.status, 200);
-    const bodyText = await res.text();
-    assert.equal(bodyText.includes('event: chunk'), true);
-    assert.equal(bodyText.includes(fallbackPcm), true);
-    assert.equal(bodyText.includes('"fallback":true'), true);
-  } finally {
-    globalThis.fetch = oldFetch;
-  }
-});
-
-test('/tts/stream flushes trailing SSE audio block without trailing blank line (no truncated final words)', async () => {
-  const oldFetch = globalThis.fetch;
-  const chunk1 = Buffer.from([1, 2, 3, 4]).toString('base64');
-  const chunk2 = Buffer.from([5, 6, 7, 8]).toString('base64');
-
-  // Deliberately omit trailing `\n\n` on chunk2
-  const upstreamSse =
-    `data: {"event_type":"step.delta","delta":{"type":"audio","data":"${chunk1}"}}\n\n` +
-    `data: {"event_type":"step.delta","delta":{"type":"audio","data":"${chunk2}"}}`;
-
-  globalThis.fetch = async (url, opts = {}) => {
-    const u = String(url);
-    if (u.includes('jarvis_daily_ai_check')) {
-      return new Response('true', { status: 200, headers: { 'content-type': 'application/json' } });
-    }
-    if (u.includes('/v1beta/interactions')) {
-      return new Response(new ReadableStream({
-        start(controller) {
-          controller.enqueue(new TextEncoder().encode(upstreamSse));
-          controller.close();
-        }
-      }), { status: 200, headers: { 'content-type': 'text/event-stream' } });
-    }
-    return oldFetch(url, opts);
-  };
-
-  try {
-    const env = {
-      APP_TOKEN: 'test-token-min-32-chars-long-secure-key',
-      GEMINI_API_KEY: 'test-key',
-      SUPABASE_URL: 'https://fake.supabase.co',
-      SUPABASE_SERVICE_ROLE_KEY: 'test-service-key'
-    };
-    const res = await worker.fetch(new Request('https://worker.test/tts/stream', {
-      method: 'POST',
-      headers: {
-        'authorization': 'Bearer test-token-min-32-chars-long-secure-key',
-        'content-type': 'application/json',
-        'origin': 'http://localhost:3000'
-      },
-      body: JSON.stringify({ text: 'جی بالکل، میں حاضر ہوں۔', language: 'ur' })
-    }), env);
-    assert.equal(res.status, 200);
-    const bodyText = await res.text();
-    assert.equal(bodyText.includes(chunk1), true);
-    assert.equal(bodyText.includes(chunk2), true);
-    assert.equal(bodyText.includes('event: done'), true);
-  } finally {
-    globalThis.fetch = oldFetch;
-  }
-});
-
-test('/tts/stream fails over from 429 gemini-3.8-flash-tts to gemini-3.8-flash-lite-tts', async () => {
-  const oldFetch = globalThis.fetch;
-  const liteChunk = Buffer.from([11, 22, 33, 44]).toString('base64');
-  const seenModels = [];
-
-  globalThis.fetch = async (url, opts = {}) => {
-    const u = String(url);
-    if (u.includes('jarvis_daily_ai_check')) {
-      return new Response('true', { status: 200, headers: { 'content-type': 'application/json' } });
-    }
-    if (u.includes('/v1beta/interactions')) {
-      const parsed = JSON.parse(opts.body);
-      seenModels.push(parsed.model);
-      if (parsed.model === 'gemini-3.8-flash-tts') {
-        return new Response('quota exceeded', { status: 429 });
-      }
-      if (parsed.model === 'gemini-3.8-flash-lite-tts') {
-        const sse = `data: {"event_type":"step.delta","delta":{"type":"audio","data":"${liteChunk}"}}\n\ndata: [DONE]\n\n`;
-        return new Response(new ReadableStream({
-          start(controller) {
-            controller.enqueue(new TextEncoder().encode(sse));
-            controller.close();
-          }
-        }), { status: 200, headers: { 'content-type': 'text/event-stream' } });
-      }
-    }
-    return oldFetch(url, opts);
-  };
-
-  try {
-    const env = {
-      APP_TOKEN: 'test-token-min-32-chars-long-secure-key',
-      GEMINI_API_KEY: 'test-key',
-      SUPABASE_URL: 'https://fake.supabase.co',
-      SUPABASE_SERVICE_ROLE_KEY: 'test-service-key',
-      GEMINI_TTS_MODEL: 'gemini-3.8-flash-tts'
-    };
-    const res = await worker.fetch(new Request('https://worker.test/tts/stream', {
-      method: 'POST',
-      headers: {
-        'authorization': 'Bearer test-token-min-32-chars-long-secure-key',
-        'content-type': 'application/json',
-        'origin': 'http://localhost:3000'
-      },
-      body: JSON.stringify({ text: 'میں آپ کی کیا مدد کر سکتا ہوں؟', language: 'ur' })
-    }), env);
-    assert.equal(res.status, 200);
-    const bodyText = await res.text();
-    assert.deepEqual(seenModels, ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts']);
-    assert.equal(bodyText.includes(liteChunk), true);
-    assert.equal(bodyText.includes('event: done'), true);
-  } finally {
-    globalThis.fetch = oldFetch;
-  }
-});
-
-test('/tts/stream fallback sends verbatim read-aloud instruction to gemini-3.1-flash-tts-preview', async () => {
-  const oldFetch = globalThis.fetch;
-  const fallbackPcm = Buffer.from([9, 8, 7, 6]).toString('base64');
-  let capturedGenerateBody = null;
-
-  globalThis.fetch = async (url, opts = {}) => {
-    const u = String(url);
-    if (u.includes('jarvis_daily_ai_check')) {
-      return new Response('true', { status: 200, headers: { 'content-type': 'application/json' } });
-    }
-    if (u.includes('/v1beta/interactions')) {
-      return new Response('overloaded', { status: 503 });
-    }
-    if (u.includes('gemini-3.1-flash-tts-preview:generateContent')) {
-      capturedGenerateBody = JSON.parse(opts.body);
-      return new Response(JSON.stringify({
-        candidates: [{
-          content: {
-            parts: [{ inline_data: { mime_type: 'audio/wav', data: fallbackPcm } }]
-          }
-        }]
-      }), { status: 200, headers: { 'content-type': 'application/json' } });
-    }
-    return oldFetch(url, opts);
-  };
-
-  try {
-    const env = {
-      APP_TOKEN: 'test-token-min-32-chars-long-secure-key',
-      GEMINI_API_KEY: 'test-key',
-      SUPABASE_URL: 'https://fake.supabase.co',
-      SUPABASE_SERVICE_ROLE_KEY: 'test-service-key'
-    };
-    const res = await worker.fetch(new Request('https://worker.test/tts/stream', {
-      method: 'POST',
-      headers: {
-        'authorization': 'Bearer test-token-min-32-chars-long-secure-key',
-        'content-type': 'application/json',
-        'origin': 'http://localhost:3000'
-      },
-      body: JSON.stringify({ text: 'یوٹیوب کھولو', language: 'ur' })
-    }), env);
-    assert.equal(res.status, 200);
-    const bodyText = await res.text();
-    assert.ok(capturedGenerateBody?.contents?.[0]?.parts?.[0]?.text?.startsWith('Read aloud verbatim'));
-    assert.ok(capturedGenerateBody.contents[0].parts[0].text.includes('یوٹیوب کھولو'));
-    assert.equal(bodyText.includes(fallbackPcm), true);
-    assert.equal(bodyText.includes('"fallback":true'), true);
+    assert.equal(data.pcm, audio);
+    assert.equal(data.language, 'hi');
+    assert.equal(data.voice, 'Kore');
   } finally {
     globalThis.fetch = oldFetch;
   }
