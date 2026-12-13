@@ -71,7 +71,7 @@ try {
   const allowHeaders = response.headers.get('access-control-allow-headers') || '';
   const ok = response.status === 204 &&
     allowOrigin === browserPreviewOrigin &&
-    /(?:^|,\\s*)POST(?:,|$)/i.test(allowMethods) &&
+    /(?:^|,\s*)POST(?:,|$)/i.test(allowMethods) &&
     /authorization/i.test(allowHeaders) &&
     /content-type/i.test(allowHeaders);
   record('Browser preview CORS preflight', ok ? 'PASS' : 'FAIL',
