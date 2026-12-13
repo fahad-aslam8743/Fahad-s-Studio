@@ -19,6 +19,11 @@ export const GEMINI_DEFAULTS = Object.freeze({
 
 export const OBSOLETE_EMBED_MODELS = new Set(['text-embedding-004']);
 
+export const OBSOLETE_TTS_MODELS = new Set([
+  'gemini-3.1-flash-tts-preview',
+  'gemini-2.5-flash-preview-tts'
+]);
+
 function cleanModelId(value) {
   const s = String(value || '').trim();
   return s || null;
@@ -44,7 +49,10 @@ export function resolveGeminiModels(env = {}) {
 
   const stt = cleanModelId(env?.GEMINI_STT_MODEL) || GEMINI_DEFAULTS.stt;
 
-  const ttsPrimary = cleanModelId(env?.GEMINI_TTS_MODEL) || GEMINI_DEFAULTS.tts;
+  const configuredTts = cleanModelId(env?.GEMINI_TTS_MODEL);
+  const ttsPrimary = !configuredTts || OBSOLETE_TTS_MODELS.has(configuredTts.toLowerCase())
+    ? GEMINI_DEFAULTS.tts
+    : configuredTts;
   const ttsInteractionCandidates = [...new Set([ttsPrimary, GEMINI_DEFAULTS.ttsFallback].filter(Boolean))];
   const ttsGenerateContentFallbacks = [...GEMINI_DEFAULTS.ttsGenerateContentFallbacks];
 
