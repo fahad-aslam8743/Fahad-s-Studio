@@ -13,7 +13,7 @@ import {
   SUPPORTED_LANGUAGES
 } from './language-persona.js';
 const json=(data,status=200,origin='')=>new Response(JSON.stringify(data),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','x-frame-options':'DENY','referrer-policy':'no-referrer',...(origin?{'access-control-allow-origin':origin,'vary':'origin'}:{})}});
-const allowed=(origin)=>!origin||origin==='jarvis://studio'||origin==='irfan://studio'||origin==='http://localhost:3000'||origin==='http://127.0.0.1:3000'||origin==='http://localhost:3001'||origin==='http://127.0.0.1:3001';
+const allowed=(origin)=>!origin||origin==='jarvis://studio'||origin==='irfan://studio'||origin==='http://localhost:3000'||origin==='http://127.0.0.1:3000'||origin==='http://localhost:3001'||origin==='http://127.0.0.1:3001'||origin==='https://irfan-studio-preview.vercel.app';
 function safeProviderMessage(value){return String(value||'').replace(/AIza[0-9A-Za-z_-]{20,}/g,'[redacted]').replace(/\beyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9._-]{20,}\b/g,'[redacted-token]').replace(/Bearer\s+[A-Za-z0-9._~-]{16,}/gi,'Bearer [redacted]').replace(/(access_token|refresh_token|client_secret|api_key)=([^&\s]+)/gi,'$1=[redacted]').replace(/[\r\n\t]+/g,' ').replace(/\s{2,}/g,' ').trim().slice(0,180)}
 async function providerHttpError(provider,response){
  let status='',message='';
