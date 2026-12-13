@@ -5,6 +5,9 @@ interface SetupWizardProps {
   onComplete: () => void;
   native?: {
     desktopDiagnostics?: () => Promise<any>;
+    videoDiagnostics?: () => Promise<any>;
+    videoPropose?: (kind: string, plan?: unknown) => Promise<any>;
+    videoDecide?: (id: string, approved: boolean) => Promise<any>;
     publishGetTokens?: () => Promise<any>;
     saveSettings?: (apiUrl: string, token: string) => Promise<{status: string}>;
     openExternal?: (url: string) => Promise<void>;
