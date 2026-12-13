@@ -6,6 +6,9 @@
 
 ---
 
+> **Verification correction:** Automated Linux test success does not establish Windows hardware, installer, or live-provider verification. Use `CLIENT_REQUIREMENTS_TRACEABILITY.md` for the evidence level and remaining acceptance steps. The Android companion app is not present in this source archive; only backend pairing/relay endpoints are included.
+
+
 ## Status Classification Legend
 
 Every feature in JARVIS is explicitly classified into one of the following truthful engineering states:
@@ -27,19 +30,19 @@ Every feature in JARVIS is explicitly classified into one of the following truth
 | **Strict Wake Phrase Matching** | ✅ Yes (9 tests) | ✅ Yes | ⏳ Requires Mic | N/A | N/A | **COMPLETE AND VERIFIED** |
 | **Single-Shot Voice Directive Capture** | ✅ Yes (3 tests) | ✅ Yes | ⏳ Requires Mic | N/A | N/A | **COMPLETE AND VERIFIED** |
 | **Single-Gate Wake Cooldown** | ✅ Yes (17 tests)| ✅ Yes | ⏳ Requires Mic | N/A | N/A | **COMPLETE AND VERIFIED** |
-| **Push-to-Talk (Alt+M / Ctrl+Space)** | ✅ Yes | ✅ Yes | ✅ Yes (Win32) | N/A | N/A | **COMPLETE AND VERIFIED** |
+| **Push-to-Talk (Alt+M / Ctrl+Space)** | ✅ Yes | ✅ Yes | ⏳ Windows acceptance pending | N/A | N/A | **IMPLEMENTED; AUTOMATED TESTS PASS (Linux); NOT LIVE VERIFIED** |
 | **Echo Shield / Drain Grace Period** | ✅ Yes (11 tests)| ✅ Yes | ⏳ Requires Speaker | N/A | N/A | **COMPLETE AND VERIFIED** |
 | **Audio State Machine (8 States)** | ✅ Yes (11 tests)| ✅ Yes | ⏳ Requires Mic | N/A | N/A | **COMPLETE AND VERIFIED** |
 | **TTS Streaming Chunker** | ✅ Yes (6 tests) | ✅ Yes | ⏳ Requires Speaker | N/A | ⏳ Requires Gemini Key | **COMPLETE AND VERIFIED** |
-| **Windows Desktop Tools (22 tools)** | ✅ Yes | ✅ Yes | ✅ Yes (Win32) | N/A | N/A | **COMPLETE AND VERIFIED** |
+| **Windows Desktop Tools (22 tools)** | ✅ Yes | ✅ Yes | ⏳ Windows acceptance pending | N/A | N/A | **IMPLEMENTED; AUTOMATED TESTS PASS (Linux); NOT LIVE VERIFIED** |
 | **Truthful YouTube Playback** | ✅ Yes | ✅ Yes | ⏳ Requires Chrome | N/A | N/A | **COMPLETE AND VERIFIED** |
 | **Scheduler: Atomic Claiming RPC** | ✅ Yes | Mock integration | N/A | ⏳ Apply forward migration | N/A | **IMPLEMENTED; LIVE DB APPLY REQUIRED** |
 | **Scheduler: Attempt Retry & Backoff** | ✅ Yes | Mock integration | N/A | ⏳ Apply forward migration | N/A | **IMPLEMENTED; LIVE DB APPLY REQUIRED** |
 | **Scheduler: Stale Execution Protection** | ✅ Yes | Mock integration | N/A | ⏳ Apply forward migration | N/A | **IMPLEMENTED; LIVE DB APPLY REQUIRED** |
-| **Scheduler: Durable Outbox (Crash Safe)** | ✅ Yes (5 tests) | ✅ Yes | ✅ Yes (Win32) | N/A | N/A | **COMPLETE AND VERIFIED** |
+| **Scheduler: Durable Outbox (Crash Safe)** | ✅ Yes (5 tests) | ✅ Yes | ⏳ Windows acceptance pending | N/A | N/A | **IMPLEMENTED; AUTOMATED TESTS PASS (Linux); NOT LIVE VERIFIED** |
 | **Scheduler: Desktop Poller & IPC** | Helper tests | Mock integration | ⏳ Requires Windows/Electron | ⏳ Requires Supabase | N/A | **IMPLEMENTED; WINDOWS + LIVE DB ACCEPTANCE REQUIRED** |
 | **Scheduler: Forward SQL Migration** | Static contract tests | N/A | N/A | ⏳ Must apply to target Supabase project | N/A | **READY TO APPLY; NOT LIVE-VERIFIED HERE** |
-| **Electron Tray Packaging & Assets** | ✅ Yes | ✅ Yes | ✅ Yes (Win32) | N/A | N/A | **COMPLETE AND VERIFIED** |
+| **Electron Tray Packaging & Assets** | ✅ Yes | ✅ Yes | ⏳ Windows acceptance pending | N/A | N/A | **IMPLEMENTED; AUTOMATED TESTS PASS (Linux); NOT LIVE VERIFIED** |
 | **DPAPI Credential Storage** | Source reviewed | N/A | ⏳ Requires Windows host | N/A | N/A | **IMPLEMENTED; HARDWARE ACCEPTANCE REQUIRED** |
 | **Gmail OAuth & MIME Parsing** | ✅ Yes (6 tests) | ✅ Yes | N/A | ⏳ Requires Supabase | ⏳ Requires Google OAuth | **IMPLEMENTED BUT EXTERNAL ACCOUNT REQUIRED** |
 | **WhatsApp Web Pairing & Security** | ✅ Yes (3 tests) | ✅ Yes | ⏳ Requires Chrome | N/A | ⏳ Requires Phone QR Scan| **IMPLEMENTED BUT EXTERNAL ACCOUNT REQUIRED** |
