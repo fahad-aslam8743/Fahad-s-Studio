@@ -949,9 +949,9 @@ export async function diagnoseFfmpegEnvironment(ffmpegPath?: string): Promise<Ff
 
   if (ffmpegInstalled) {
     try {
-      const codecsRes = await invoke(customFfmpeg, ['-codecs'], 4000);
-      h264 = /libx264/i.test(codecsRes) || /h264/i.test(codecsRes);
-      aac = /aac/i.test(codecsRes);
+      const encodersRes = await invoke(customFfmpeg, ['-encoders'], 8000);
+      h264 = /\\b(?:libx264|h264_nvenc|h264_qsv|h264_amf)\\b/i.test(encodersRes);
+      aac = /\\baac\\b/i.test(encodersRes);
     } catch {}
   }
 
