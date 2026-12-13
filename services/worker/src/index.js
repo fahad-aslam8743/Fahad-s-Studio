@@ -124,36 +124,28 @@ export async function verifyGeminiModels(env) {
  };
 
  const probeTtsModel = async (modelId) => {
-  if (/(?:preview-tts|tts-preview)$/i.test(modelId)) {
-   const resp = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(modelId) + ':generateContent', {
-    method: 'POST',
-    headers: keyHeader,
-    body: JSON.stringify({
-     contents: [{parts: [{text: 'ping'}]}],
-     generationConfig: {responseModalities: ['AUDIO'], speechConfig: {voiceConfig: {prebuiltVoiceConfig: {voiceName: 'Puck'}}}}
-    }),
-    signal: AbortSignal.timeout(8000)
-   });
-   if (!resp.ok) {
-    const detail = await resp.text();
-    throw new Error(`Google API returned HTTP ${resp.status}: ${safeProviderMessage(detail)}`);
-   }
-   return true;
+  const resp = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(modelId) + ':generateContent', {
+   method: 'POST',
+   headers: keyHeader,
+   body: JSON.stringify({
+    contents: [{
+     role: 'user',
+     parts: [{
+      text: 'ping',
+      speechMetadata: {style: 'Speak clearly in a natural English accent.'}
+     }]
+    }],
+    generationConfig: {
+     responseModalities: ['AUDIO'],
+     speechConfig: {voiceConfig: {voice: 'Puck'}}
+    }
+   }),
+   signal: AbortSignal.timeout(8000)
+  });
+  if (!resp.ok) {
+   const detail = await resp.text();
+   throw new Error(`Google API returned HTTP ${resp.status}: ${safeProviderMessage(detail)}`);
   }
-  if (/tts/i.test(modelId)) {
-   const resp = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
-    method: 'POST',
-    headers: {...keyHeader, 'Api-Revision': '2026-05-20'},
-    body: JSON.stringify({model: modelId, input: 'ping', response_format: {type: 'audio'}, generation_config: {speech_config: [{voice: 'Puck'}]}}),
-    signal: AbortSignal.timeout(8000)
-   });
-   if (!resp.ok) {
-    const detail = await resp.text();
-    throw new Error(`Google API returned HTTP ${resp.status}: ${safeProviderMessage(detail)}`);
-   }
-   return true;
-  }
-  await probeGenerate(modelId);
   return true;
  };
 
