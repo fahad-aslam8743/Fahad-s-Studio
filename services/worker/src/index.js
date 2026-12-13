@@ -9,6 +9,7 @@ import {
   getVoiceFor,
   getSpeakingRateFor,
   getTtsStyleFor,
+  getTtsLanguageCode,
   buildLanguageInstruction,
   PERSONAS,
   SUPPORTED_LANGUAGES
@@ -1362,7 +1363,7 @@ async function fetchFallbackTtsAudio(env,text,voice,language='en',tone='formal')
      contents:[{role:'user',parts:[{text,speechMetadata:{style:speechStyle}}]}],
      generationConfig:{
       responseModalities:['AUDIO'],
-      speechConfig:{voiceConfig:{voice}}
+      speechConfig:{...(getTtsLanguageCode(language)?{languageCode:getTtsLanguageCode(language)}:{}),voiceConfig:{voice}}
      }
     }),
     signal:AbortSignal.timeout(20000)
@@ -1431,7 +1432,7 @@ if(url.pathname==='/tts/stream'&&request.method==='POST'){
           contents:[{role:'user',parts:[{text:b.text,speechMetadata:{style:speechStyle}}]}],
           generationConfig:{
             responseModalities:['AUDIO'],
-            speechConfig:{voiceConfig:{voice}}
+            speechConfig:{...(getTtsLanguageCode(langDetection.code)?{languageCode:getTtsLanguageCode(langDetection.code)}:{}),voiceConfig:{voice}}
           }
         }),
         signal:connectCtrl.signal
