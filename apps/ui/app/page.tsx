@@ -1072,10 +1072,12 @@ export default function Home() {
     let speechOverrideText: string | undefined;
     let speechOverrideLang: string | undefined;
     let timedOut = false;
+    let timeoutPhase: 'connect' | 'stream' | null = null;
 
-    // Safety timeout: allow up to 32s for slow Gemini handshakes without masking real backend errors
+    // Safety timeout for slow Worker/Gemini handshakes.
     const networkTimeout = setTimeout(() => {
       timedOut = true;
+      timeoutPhase = 'connect';
       controller.abort();
     }, 32000);
 
@@ -1195,8 +1197,28 @@ export default function Home() {
         decoder = new TextDecoder();
       let buffer = '';
 
+      // Keep Send recoverable if a network drops after HTTP 200 but before the SSE stream finishes.
+      const readWithTimeout = async () => {
+        let idleTimer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          return await Promise.race([
+            rd.read(),
+            new Promise<never>((_, reject) => {
+              idleTimer = setTimeout(() => {
+                timedOut = true;
+                timeoutPhase = 'stream';
+                controller.abort();
+                reject(new Error('Chat stream stopped sending data.'));
+              }, 35000);
+            })
+          ]);
+        } finally {
+          if (idleTimer) clearTimeout(idleTimer);
+        }
+      };
+
       while (true) {
-        const {done, value} = await rd.read();
+        const {done, value} = await readWithTimeout();
         if (done) {
           buffer += decoder.decode();
           break;
@@ -1250,7 +1272,9 @@ export default function Home() {
     } catch (e: any) {
       clearTimeout(networkTimeout);
       if (timedOut) {
-        const timeoutMsg = 'Chat response timed out after 32s. Please try again.';
+        const timeoutMsg = timeoutPhase === 'stream'
+          ? 'Chat stream stopped responding for 35 seconds. Please retry your message.'
+          : 'Chat connection timed out after 32 seconds. Please try again.';
         setError(timeoutMsg);
         setMessages(old => old.map((m, i) => (i === old.length - 1 ? {...m, content: m.content || timeoutMsg} : m)));
       } else if (!controller.signal.aborted) {
