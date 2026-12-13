@@ -137,8 +137,8 @@ export async function handleEmail(request,env,pathname,gemini,textOf){
   const to=safeAddress(b.to);
   const subject=safeHeader(b.subject,250);
   const body=String(b.body||'').slice(0,10000);
-  const normalizedSubject=subject.replace(/\s+/g,' ').trim();
-  const normalizedBody=body.replace(/\s+/g,' ').trim();
+  const normalizedSubject=subject.trim();
+  const normalizedBody=body.trim();
   const expectedHash=await shaHex('gmail:'+to.toLowerCase().trim()+':'+normalizedSubject+':'+normalizedBody);
   if(expectedHash!==String(b.content_hash||'')){
     return json({error:'Content hash mismatch; pre-approval invalidated'},403);
