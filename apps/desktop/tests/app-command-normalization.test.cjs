@@ -34,7 +34,7 @@ test.describe('Windows app-command normalization', {skip: process.platform !== '
           reject(new Error('Invalid PowerShell JSON (exit ' + code + '): ' + (stdout || stderr || error.message)));
         }
       });
-      child.stdin.write(JSON.stringify({name, args}) + '\\n');
+      child.stdin.write(JSON.stringify({name, args}) + '\n');
       child.stdin.end();
     });
   }
