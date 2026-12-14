@@ -919,6 +919,1367 @@ public class MicHelper {
      Out @{ok=$true;action='abort_shutdown';actualState='Pending system shutdown or restart cancelled successfully'}
    }
 
+   'computer_mouse' {
+     Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class JarvisInputNative {
+  [DllImport("user32.dll", SetLastError=true)] public static extern bool SetCursorPos(int X, int Y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, int data, UIntPtr extraInfo);
+}
+'@ -ErrorAction SilentlyContinue
+     $action=[string]$a.action
+     $x=[int]$a.x
+     $y=[int]$a.y
+     if(-not [JarvisInputNative]::SetCursorPos($x,$y)){throw "Could not move pointer to ($x,$y)"}
+     switch($action){
+       'move' {
+         Out @{ok=$true;action='move';x=$x;y=$y;actualState="Moved mouse pointer to ($x,$y)"}
+       }
+       'click' {
+         [JarvisInputNative]::mouse_event(0x0002,0,0,0,[UIntPtr]::Zero)
+         Start-Sleep -Milliseconds 45
+         [JarvisInputNative]::mouse_event(0x0004,0,0,0,[UIntPtr]::Zero)
+         Out @{ok=$true;action='click';x=$x;y=$y;actualState="Clicked at screen coordinates ($x,$y)"}
+       }
+       'double_click' {
+         1..2 | ForEach-Object {
+           [JarvisInputNative]::mouse_event(0x0002,0,0,0,[UIntPtr]::Zero)
+           Start-Sleep -Milliseconds 35
+           [JarvisInputNative]::mouse_event(0x0004,0,0,0,[UIntPtr]::Zero)
+           if($_ -eq 1){Start-Sleep -Milliseconds 80}
+         }
+         Out @{ok=$true;action='double_click';x=$x;y=$y;actualState="Double-clicked at screen coordinates ($x,$y)"}
+       }
+       'right_click' {
+         [JarvisInputNative]::mouse_event(0x0008,0,0,0,[UIntPtr]::Zero)
+         Start-Sleep -Milliseconds 45
+         [JarvisInputNative]::mouse_event(0x0010,0,0,0,[UIntPtr]::Zero)
+         Out @{ok=$true;action='right_click';x=$x;y=$y;actualState="Right-clicked at screen coordinates ($x,$y)"}
+       }
+       'scroll' {
+         $direction=if($a.direction){[string]$a.direction}else{'down'}
+         $amount=if($a.amount){[Math]::Max(100,[Math]::Min(1800,[int]$a.amount))}else{650}
+         $wheel=[int]([Math]::Max(1,[Math]::Round($amount/120))*120)
+         if($direction -eq 'up'){$wheel=-$wheel}
+         [JarvisInputNative]::mouse_event(0x0800,0,0,$wheel,[UIntPtr]::Zero)
+         Out @{ok=$true;action='scroll';x=$x;y=$y;direction=$direction;amount=$amount;actualState="Scrolled $direction at ($x,$y)"}
+       }
+       default {throw "Unsupported mouse action '$action'"}
+     }
+   }
+
+   'computer_keyboard' {
+     Add-Type -AssemblyName System.Windows.Forms
+     $action=[string]$a.action
+     $key=([string]$a.key).Trim()
+     if([string]::IsNullOrWhiteSpace($key) -or $key.Length -gt 32){throw 'Provide a supported key or shortcut'}
+     $send=''
+     if($action -eq 'press'){
+       $map=@{
+         'enter'='{ENTER}';'return'='{ENTER}';'tab'='{TAB}';'escape'='{ESC}';'esc'='{ESC}';
+         'backspace'='{BACKSPACE}';'delete'='{DELETE}';'space'=' ';'up'='{UP}';'down'='{DOWN}';
+         'left'='{LEFT}';'right'='{RIGHT}';'home'='{HOME}';'end'='{END}';'pageup'='{PGUP}';'pagedown'='{PGDN}';
+         'insert'='{INSERT}';'printscreen'='{PRTSC}';
+       }
+       if($map.ContainsKey($key.ToLowerInvariant())){$send=$map[$key.ToLowerInvariant()]}
+       elseif($key -match '^F(?:[1-9]|1[0-2])     Add-Type -AssemblyName UIAutomationClient
+     Add-Type -AssemblyName UIAutomationTypes
+     $proc=TargetProcess $a
+     if($proc.MainWindowHandle -eq 0){throw "Process $($proc.ProcessName) has no visible window"}
+     $root=[System.Windows.Automation.AutomationElement]::FromHandle($proc.MainWindowHandle)
+     if($null -eq $root){throw 'Window automation tree is inaccessible'}
+
+     $buttonName=[string]$a.name
+     # Search for Button with matching Name
+     $nameCondition=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $buttonName)
+     $target=$root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $nameCondition)
+
+     # Fallback: search case-insensitive substring
+     if($null -eq $target){
+       $allButtons=$root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+       foreach($el in $allButtons){
+         if($el.Current.Name -like "*$buttonName*" -and ($el.Current.ControlType.ProgrammaticName -match 'Button|MenuItem|Hyperlink|ListItem')){
+           $target=$el; break
+         }
+       }
+     }
+
+     if($null -eq $target){throw "Button or clickable element '$buttonName' not found in $($proc.ProcessName)"}
+
+     $invPattern=$null
+     if($target.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$invPattern)){
+       $invPattern.Invoke()
+       Out @{ok=$true;clicked=$true;buttonName=$buttonName;pid=$proc.Id;processName=$proc.ProcessName;actualState="Clicked button '$buttonName' via InvokePattern"}
+     }
+     $togPattern=$null
+     if($target.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$togPattern)){
+       $togPattern.Toggle()
+       Out @{ok=$true;clicked=$true;buttonName=$buttonName;pid=$proc.Id;processName=$proc.ProcessName;actualState="Toggled control '$buttonName' via TogglePattern"}
+     }
+     throw "Control '$buttonName' exists but does not support Invoke or Toggle pattern"
+   }
+
+   'ui_type_text' {
+     Add-Type -AssemblyName UIAutomationClient
+     Add-Type -AssemblyName UIAutomationTypes
+     Add-Type -AssemblyName System.Windows.Forms
+     WinApi
+
+     if($a.name -or $a.pid){
+       $proc=TargetProcess $a
+       if($proc.MainWindowHandle -ne 0){
+         [NativeWindows]::ShowWindow($proc.MainWindowHandle, 9)|Out-Null
+         [NativeWindows]::SetForegroundWindow($proc.MainWindowHandle)|Out-Null
+         Start-Sleep -Milliseconds 150
+       }
+     }
+
+     $text=[string]$a.text
+     $focused=[System.Windows.Automation.AutomationElement]::FocusedElement
+     $usedValuePattern=$false
+
+     if($focused){
+       $valPattern=$null
+       if($focused.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$valPattern)){
+         if(-not $valPattern.Current.IsReadOnly){
+           $valPattern.SetValue($text)
+           $usedValuePattern=$true
+           Out @{ok=$true;typed=$true;method='ValuePattern';textLength=$text.Length;actualState="Entered $text.Length characters via ValuePattern"}
+         }
+       }
+     }
+
+     # Fallback: SendKeys
+     [System.Windows.Forms.SendKeys]::SendWait($text)
+     Out @{ok=$true;typed=$true;method='SendKeys';textLength=$text.Length;actualState="Dispatched $text.Length characters via SendKeys into focused element"}
+   }
+
+   'ui_read_window_text' {
+     Add-Type -AssemblyName UIAutomationClient
+     Add-Type -AssemblyName UIAutomationTypes
+     $proc=TargetProcess $a
+     if($proc.MainWindowHandle -eq 0){throw "Target process $($proc.ProcessName) has no visible window"}
+     $root=[System.Windows.Automation.AutomationElement]::FromHandle($proc.MainWindowHandle)
+     if($null -eq $root){throw 'Window automation tree is inaccessible'}
+
+     $limit=if($a.limit){[int]$a.limit}else{100}
+     $children=$root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+     $lines=@()
+     foreach($c in $children){
+       if($lines.Count -ge $limit){break}
+       try{
+         $n=[string]$c.Current.Name
+         if($n.Trim().Length -gt 0 -and $lines -notcontains $n){
+           $lines += $n.Trim()
+         }
+       }catch{}
+     }
+     $textBlock=$lines -join "`n"
+     Out @{
+       pid=$proc.Id;
+       processName=$proc.ProcessName;
+       windowTitle=$proc.MainWindowTitle;
+       elementCount=$lines.Count;
+       text=$textBlock;
+       actualState="Extracted $($lines.Count) visible text elements from $($proc.MainWindowTitle)"
+     }
+   }
+
+   'open_website' {
+     Start-Process -FilePath ([string]$a.url)
+     Out @{opened=$a.url;actualState="Opened URL $($a.url) in default browser"}
+   }
+
+   'youtube_search' {
+     $u='https://www.youtube.com/results?search_query='+[uri]::EscapeDataString([string]$a.query)
+     Start-Process $u
+     Out @{opened=$u;query=$a.query;actualState="Opened YouTube search results for '$($a.query)'"}
+   }
+
+   'screen_brightness' {
+     $m=Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightnessMethods -ErrorAction Stop|Select-Object -First 1
+     if(-not $m){throw 'Brightness control not supported on this monitor'}
+     $m|Invoke-CimMethod -MethodName WmiSetBrightness -Arguments @{Timeout=1;Brightness=[byte]$a.percent}|Out-Null
+     Out @{brightness=$a.percent;actualState="Set internal display brightness to $($a.percent)%"}
+   }
+
+   'system_radio' {
+     if($a.device -ne 'wifi'){
+       $uri=if($a.device -eq 'bluetooth'){'ms-settings:bluetooth'}else{'ms-settings:network-airplanemode'}
+       Start-Process -FilePath $uri
+       Out @{status='manual_action_required';device=$a.device;requestedEnabled=$a.enabled;settingsOpened=$uri;actualState="Opened settings page $uri"}
+     }
+     $identity=[System.Security.Principal.WindowsIdentity]::GetCurrent()
+     $principal=New-Object System.Security.Principal.WindowsPrincipal($identity)
+     if(-not $principal.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)){
+       throw 'Wi-Fi adapter changes require Administrator rights. Jarvis will not elevate itself.'
+     }
+     $adapt=Get-NetAdapter -Physical|Where-Object {$_.InterfaceDescription -match 'Wi-Fi|Wireless|802.11'}|Select-Object -First 1
+     if(-not $adapt){throw 'Wi-Fi adapter not found'}
+     if($a.enabled){Enable-NetAdapter -Name $adapt.Name -Confirm:$false -ErrorAction Stop}else{Disable-NetAdapter -Name $adapt.Name -Confirm:$false -ErrorAction Stop}
+     Out @{ok=$true;requiresAdmin=$true;actualState="Wi-Fi adapter $($adapt.Name) $(if($a.enabled){'enabled'}else{'disabled'})"}
+   }
+
+   'dark_mode' {
+     $reg='HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+     Set-ItemProperty -Path $reg -Name AppsUseLightTheme -Value ([int](!$a.enabled))
+     Set-ItemProperty -Path $reg -Name SystemUsesLightTheme -Value ([int](!$a.enabled))
+     Out @{ok=$true;darkMode=[bool]$a.enabled;actualState=if($a.enabled){'Windows dark mode enabled'}else{'Windows light mode enabled'}}
+   }
+
+   'open_folder' {
+     if(-not (Test-Path -LiteralPath ([string]$a.path) -PathType Container)){throw "Folder not found: $($a.path)"}
+     Start-Process -FilePath 'explorer.exe' -ArgumentList @([string]$a.path)
+     Out @{opened=$a.path;actualState="Opened Explorer in $($a.path)"}
+   }
+
+   'find_file' {
+     $searchName = [string]$a.name
+     $roots = if($a.root){
+       if(-not(Test-Path -LiteralPath ([string]$a.root) -PathType Container)){throw "Search root missing: $($a.root)"}
+       @([string]$a.root)
+     } else {
+       @(
+         "$env:USERPROFILE\Downloads",
+         "$env:USERPROFILE\Desktop",
+         [Environment]::GetFolderPath('MyDocuments'),
+         "$env:USERPROFILE\Projects",
+         "$env:USERPROFILE\source"
+       ) | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Container) }
+     }
+     $fileItems = New-Object 'System.Collections.Generic.List[string]'
+     $dirItems = New-Object 'System.Collections.Generic.List[string]'
+     foreach($r in $roots){
+       if($dirItems.Count -lt 15){
+         Get-ChildItem -LiteralPath $r -Directory -Depth 3 -ErrorAction SilentlyContinue |
+           Where-Object { $_.Name -like ('*'+$searchName+'*') -and $_.FullName -notmatch '\\(?:node_modules|\.git|\.next|dist)\\' } |
+           Select-Object -First 15 |
+           ForEach-Object { if(-not $dirItems.Contains($_.FullName)){ [void]$dirItems.Add($_.FullName) } }
+       }
+       if($fileItems.Count -lt 30){
+         Get-ChildItem -LiteralPath $r -File -Depth 4 -ErrorAction SilentlyContinue |
+           Where-Object { $_.Name -like ('*'+$searchName+'*') -and $_.FullName -notmatch '\\(?:node_modules|\.git|\.next|dist)\\' } |
+           Select-Object -First 30 |
+           ForEach-Object { if(-not $fileItems.Contains($_.FullName)){ [void]$fileItems.Add($_.FullName) } }
+       }
+     }
+     $allMatches = @($dirItems.ToArray() + $fileItems.ToArray())
+     Out @{
+       files=@($fileItems.ToArray());
+       directories=@($dirItems.ToArray());
+       matches=$allMatches;
+       truncated=($fileItems.Count -ge 30 -or $dirItems.Count -ge 15);
+       actualState="Found $($allMatches.Count) matching items ($($dirItems.Count) folders, $($fileItems.Count) files)"
+     }
+   }
+
+   'open_file' {
+     if(-not(Test-Path -LiteralPath ([string]$a.path) -PathType Leaf)){throw "File not found: $($a.path)"}
+     Start-Process -FilePath ([string]$a.path)
+     Out @{opened=$a.path;actualState="Launched file $($a.path)"}
+   }
+
+   'move_file' {
+     if(-not(Test-Path -LiteralPath ([string]$a.source) -PathType Leaf)){throw "Source file missing: $($a.source)"}
+     Move-Item -LiteralPath ([string]$a.source) -Destination ([string]$a.destination) -ErrorAction Stop
+     $moved=(Test-Path -LiteralPath ([string]$a.destination) -PathType Leaf)
+     Out @{moved=$moved;actualState="Moved $($a.source) to $($a.destination)"}
+   }
+
+   'delete_file' {
+     Add-Type -AssemblyName Microsoft.VisualBasic
+     [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile([string]$a.path,'OnlyErrorDialogs','SendToRecycleBin')
+     $gone=-not(Test-Path -LiteralPath ([string]$a.path))
+     Out @{recycled=$gone;actualState="Moved $($a.path) to Windows Recycle Bin"}
+   }
+
+   'clipboard_read' {
+     Add-Type -AssemblyName System.Windows.Forms
+     $t=[System.Windows.Forms.Clipboard]::GetText()
+     Out @{text=$t;length=$t.Length;actualState="Read $($t.Length) characters from clipboard"}
+   }
+
+   'clipboard_write' {
+     Set-Clipboard -Value ([string]$a.text)
+     Out @{written=$true;length=([string]$a.text).Length;actualState="Wrote $([string]$a.text).Length characters to clipboard"}
+   }
+
+   'screenshot' {
+     Add-Type -AssemblyName System.Windows.Forms
+     Add-Type -AssemblyName System.Drawing
+     $rect=[System.Windows.Forms.SystemInformation]::VirtualScreen
+     $bmp=New-Object System.Drawing.Bitmap($rect.Width,$rect.Height)
+     $g=[System.Drawing.Graphics]::FromImage($bmp)
+     $g.CopyFromScreen($rect.Left,$rect.Top,0,0,$bmp.Size)
+     $file=Join-Path ([Environment]::GetFolderPath('MyPictures')) ('Jarvis-'+(Get-Date -Format 'yyyyMMdd-HHmmss')+'.png')
+     $bmp.Save($file)
+     $g.Dispose()
+     $bmp.Dispose()
+     Out @{path=$file;actualState="Saved screenshot to $file"}
+   }
+
+   'ui_inspect' {
+      Add-Type -AssemblyName UIAutomationClient
+      Add-Type -AssemblyName UIAutomationTypes
+      $proc=TargetProcess $a
+      if($proc.MainWindowHandle -eq 0){throw "Target process $($proc.ProcessName) has no accessible main window"}
+      $root=[System.Windows.Automation.AutomationElement]::FromHandle($proc.MainWindowHandle)
+      if($null -eq $root){throw 'Target window is inaccessible'}
+      $limit=[Math]::Min(100,[Math]::Max(1,[int]$a.limit));if(-not $a.limit){$limit=60}
+      $found=New-Object 'System.Collections.ArrayList'
+      $queue=New-Object 'System.Collections.Queue'
+      $queue.Enqueue(@{element=$root;depth=0})
+      $scanned=0
+      while($queue.Count -gt 0 -and $found.Count -lt $limit -and $scanned -lt 500){
+        $next=$queue.Dequeue()
+        $scanned++
+        if($next.depth -ge 6){continue}
+        try{$children=$next.element.FindAll([System.Windows.Automation.TreeScope]::Children,[System.Windows.Automation.Condition]::TrueCondition)}catch{continue}
+        foreach($control in $children){
+          if($found.Count -ge $limit){break}
+          try{
+            $cur=$control.Current
+            $controlId=[string]$cur.AutomationId
+            $display=[string]$cur.Name
+            $ctype=[string]$cur.ControlType.ProgrammaticName
+            if($controlId -or $display){
+              [void]$found.Add(@{
+                automationId=$controlId;
+                name=$display.Substring(0,[Math]::Min(160,$display.Length));
+                controlType=$ctype;
+                enabled=[bool]$cur.IsEnabled
+              })
+            }
+            if($next.depth -lt 5){$queue.Enqueue(@{element=$control;depth=$next.depth+1})}
+          }catch{}
+        }
+      }
+      Out @{
+        pid=$proc.Id;
+        processName=$proc.ProcessName;
+        windowTitle=$proc.MainWindowTitle;
+        controls=@($found.ToArray());
+        truncated=($found.Count -ge $limit -or $queue.Count -gt 0);
+        actualState="Inspected $($found.Count) controls in $($proc.MainWindowTitle)"
+      }
+   }
+
+   'ui_automation' {
+      Add-Type -AssemblyName UIAutomationClient
+      Add-Type -AssemblyName UIAutomationTypes
+      $proc=TargetProcess $a
+      if($proc.MainWindowHandle -eq 0){throw "Target process $($proc.ProcessName) has no accessible main window"}
+      $root=[System.Windows.Automation.AutomationElement]::FromHandle($proc.MainWindowHandle)
+      if($null -eq $root){throw 'Target window is inaccessible'}
+      $condition=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty,[string]$a.automationId)
+      $target=$root.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$condition)
+      if($null -eq $target){throw "AutomationId '$($a.automationId)' not found in selected window"}
+      if($a.expectedName -and [string]$target.Current.Name -cne [string]$a.expectedName){throw 'Control name changed; inspect again before clicking'}
+      $patternId=switch([string]$a.action){
+        'invoke' {[System.Windows.Automation.InvokePattern]::Pattern}
+        'toggle' {[System.Windows.Automation.TogglePattern]::Pattern}
+        'set_value' {[System.Windows.Automation.ValuePattern]::Pattern}
+      }
+      $pattern=$null
+      if(-not $target.TryGetCurrentPattern($patternId,[ref]$pattern)){throw 'Control does not expose requested UI Automation pattern'}
+      switch([string]$a.action){
+        'invoke' {$pattern.Invoke()}
+        'toggle' {$pattern.Toggle()}
+        'set_value' {if($pattern.Current.IsReadOnly){throw 'Control is read-only'};$pattern.SetValue([string]$a.value)}
+      }
+      Out @{ok=$true;pid=$proc.Id;automationId=$a.automationId;action=$a.action;actualState="Executed $($a.action) on automationId $($a.automationId)"}
+   }
+
+   default {throw "Unknown or blocked tool '$name'"}
+  }
+}catch{ @{error=$_.Exception.Message;actualState='Execution aborted due to error'}|ConvertTo-Json -Compress;exit 1}
+){$send='{'+$key.ToUpperInvariant()+'}'}
+       elseif($key -match '^[A-Za-z0-9]     Add-Type -AssemblyName UIAutomationClient
+     Add-Type -AssemblyName UIAutomationTypes
+     $proc=TargetProcess $a
+     if($proc.MainWindowHandle -eq 0){throw "Process $($proc.ProcessName) has no visible window"}
+     $root=[System.Windows.Automation.AutomationElement]::FromHandle($proc.MainWindowHandle)
+     if($null -eq $root){throw 'Window automation tree is inaccessible'}
+
+     $buttonName=[string]$a.name
+     # Search for Button with matching Name
+     $nameCondition=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $buttonName)
+     $target=$root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $nameCondition)
+
+     # Fallback: search case-insensitive substring
+     if($null -eq $target){
+       $allButtons=$root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+       foreach($el in $allButtons){
+         if($el.Current.Name -like "*$buttonName*" -and ($el.Current.ControlType.ProgrammaticName -match 'Button|MenuItem|Hyperlink|ListItem')){
+           $target=$el; break
+         }
+       }
+     }
+
+     if($null -eq $target){throw "Button or clickable element '$buttonName' not found in $($proc.ProcessName)"}
+
+     $invPattern=$null
+     if($target.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$invPattern)){
+       $invPattern.Invoke()
+       Out @{ok=$true;clicked=$true;buttonName=$buttonName;pid=$proc.Id;processName=$proc.ProcessName;actualState="Clicked button '$buttonName' via InvokePattern"}
+     }
+     $togPattern=$null
+     if($target.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$togPattern)){
+       $togPattern.Toggle()
+       Out @{ok=$true;clicked=$true;buttonName=$buttonName;pid=$proc.Id;processName=$proc.ProcessName;actualState="Toggled control '$buttonName' via TogglePattern"}
+     }
+     throw "Control '$buttonName' exists but does not support Invoke or Toggle pattern"
+   }
+
+   'ui_type_text' {
+     Add-Type -AssemblyName UIAutomationClient
+     Add-Type -AssemblyName UIAutomationTypes
+     Add-Type -AssemblyName System.Windows.Forms
+     WinApi
+
+     if($a.name -or $a.pid){
+       $proc=TargetProcess $a
+       if($proc.MainWindowHandle -ne 0){
+         [NativeWindows]::ShowWindow($proc.MainWindowHandle, 9)|Out-Null
+         [NativeWindows]::SetForegroundWindow($proc.MainWindowHandle)|Out-Null
+         Start-Sleep -Milliseconds 150
+       }
+     }
+
+     $text=[string]$a.text
+     $focused=[System.Windows.Automation.AutomationElement]::FocusedElement
+     $usedValuePattern=$false
+
+     if($focused){
+       $valPattern=$null
+       if($focused.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$valPattern)){
+         if(-not $valPattern.Current.IsReadOnly){
+           $valPattern.SetValue($text)
+           $usedValuePattern=$true
+           Out @{ok=$true;typed=$true;method='ValuePattern';textLength=$text.Length;actualState="Entered $text.Length characters via ValuePattern"}
+         }
+       }
+     }
+
+     # Fallback: SendKeys
+     [System.Windows.Forms.SendKeys]::SendWait($text)
+     Out @{ok=$true;typed=$true;method='SendKeys';textLength=$text.Length;actualState="Dispatched $text.Length characters via SendKeys into focused element"}
+   }
+
+   'ui_read_window_text' {
+     Add-Type -AssemblyName UIAutomationClient
+     Add-Type -AssemblyName UIAutomationTypes
+     $proc=TargetProcess $a
+     if($proc.MainWindowHandle -eq 0){throw "Target process $($proc.ProcessName) has no visible window"}
+     $root=[System.Windows.Automation.AutomationElement]::FromHandle($proc.MainWindowHandle)
+     if($null -eq $root){throw 'Window automation tree is inaccessible'}
+
+     $limit=if($a.limit){[int]$a.limit}else{100}
+     $children=$root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+     $lines=@()
+     foreach($c in $children){
+       if($lines.Count -ge $limit){break}
+       try{
+         $n=[string]$c.Current.Name
+         if($n.Trim().Length -gt 0 -and $lines -notcontains $n){
+           $lines += $n.Trim()
+         }
+       }catch{}
+     }
+     $textBlock=$lines -join "`n"
+     Out @{
+       pid=$proc.Id;
+       processName=$proc.ProcessName;
+       windowTitle=$proc.MainWindowTitle;
+       elementCount=$lines.Count;
+       text=$textBlock;
+       actualState="Extracted $($lines.Count) visible text elements from $($proc.MainWindowTitle)"
+     }
+   }
+
+   'open_website' {
+     Start-Process -FilePath ([string]$a.url)
+     Out @{opened=$a.url;actualState="Opened URL $($a.url) in default browser"}
+   }
+
+   'youtube_search' {
+     $u='https://www.youtube.com/results?search_query='+[uri]::EscapeDataString([string]$a.query)
+     Start-Process $u
+     Out @{opened=$u;query=$a.query;actualState="Opened YouTube search results for '$($a.query)'"}
+   }
+
+   'screen_brightness' {
+     $m=Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightnessMethods -ErrorAction Stop|Select-Object -First 1
+     if(-not $m){throw 'Brightness control not supported on this monitor'}
+     $m|Invoke-CimMethod -MethodName WmiSetBrightness -Arguments @{Timeout=1;Brightness=[byte]$a.percent}|Out-Null
+     Out @{brightness=$a.percent;actualState="Set internal display brightness to $($a.percent)%"}
+   }
+
+   'system_radio' {
+     if($a.device -ne 'wifi'){
+       $uri=if($a.device -eq 'bluetooth'){'ms-settings:bluetooth'}else{'ms-settings:network-airplanemode'}
+       Start-Process -FilePath $uri
+       Out @{status='manual_action_required';device=$a.device;requestedEnabled=$a.enabled;settingsOpened=$uri;actualState="Opened settings page $uri"}
+     }
+     $identity=[System.Security.Principal.WindowsIdentity]::GetCurrent()
+     $principal=New-Object System.Security.Principal.WindowsPrincipal($identity)
+     if(-not $principal.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)){
+       throw 'Wi-Fi adapter changes require Administrator rights. Jarvis will not elevate itself.'
+     }
+     $adapt=Get-NetAdapter -Physical|Where-Object {$_.InterfaceDescription -match 'Wi-Fi|Wireless|802.11'}|Select-Object -First 1
+     if(-not $adapt){throw 'Wi-Fi adapter not found'}
+     if($a.enabled){Enable-NetAdapter -Name $adapt.Name -Confirm:$false -ErrorAction Stop}else{Disable-NetAdapter -Name $adapt.Name -Confirm:$false -ErrorAction Stop}
+     Out @{ok=$true;requiresAdmin=$true;actualState="Wi-Fi adapter $($adapt.Name) $(if($a.enabled){'enabled'}else{'disabled'})"}
+   }
+
+   'dark_mode' {
+     $reg='HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+     Set-ItemProperty -Path $reg -Name AppsUseLightTheme -Value ([int](!$a.enabled))
+     Set-ItemProperty -Path $reg -Name SystemUsesLightTheme -Value ([int](!$a.enabled))
+     Out @{ok=$true;darkMode=[bool]$a.enabled;actualState=if($a.enabled){'Windows dark mode enabled'}else{'Windows light mode enabled'}}
+   }
+
+   'open_folder' {
+     if(-not (Test-Path -LiteralPath ([string]$a.path) -PathType Container)){throw "Folder not found: $($a.path)"}
+     Start-Process -FilePath 'explorer.exe' -ArgumentList @([string]$a.path)
+     Out @{opened=$a.path;actualState="Opened Explorer in $($a.path)"}
+   }
+
+   'find_file' {
+     $searchName = [string]$a.name
+     $roots = if($a.root){
+       if(-not(Test-Path -LiteralPath ([string]$a.root) -PathType Container)){throw "Search root missing: $($a.root)"}
+       @([string]$a.root)
+     } else {
+       @(
+         "$env:USERPROFILE\Downloads",
+         "$env:USERPROFILE\Desktop",
+         [Environment]::GetFolderPath('MyDocuments'),
+         "$env:USERPROFILE\Projects",
+         "$env:USERPROFILE\source"
+       ) | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Container) }
+     }
+     $fileItems = New-Object 'System.Collections.Generic.List[string]'
+     $dirItems = New-Object 'System.Collections.Generic.List[string]'
+     foreach($r in $roots){
+       if($dirItems.Count -lt 15){
+         Get-ChildItem -LiteralPath $r -Directory -Depth 3 -ErrorAction SilentlyContinue |
+           Where-Object { $_.Name -like ('*'+$searchName+'*') -and $_.FullName -notmatch '\\(?:node_modules|\.git|\.next|dist)\\' } |
+           Select-Object -First 15 |
+           ForEach-Object { if(-not $dirItems.Contains($_.FullName)){ [void]$dirItems.Add($_.FullName) } }
+       }
+       if($fileItems.Count -lt 30){
+         Get-ChildItem -LiteralPath $r -File -Depth 4 -ErrorAction SilentlyContinue |
+           Where-Object { $_.Name -like ('*'+$searchName+'*') -and $_.FullName -notmatch '\\(?:node_modules|\.git|\.next|dist)\\' } |
+           Select-Object -First 30 |
+           ForEach-Object { if(-not $fileItems.Contains($_.FullName)){ [void]$fileItems.Add($_.FullName) } }
+       }
+     }
+     $allMatches = @($dirItems.ToArray() + $fileItems.ToArray())
+     Out @{
+       files=@($fileItems.ToArray());
+       directories=@($dirItems.ToArray());
+       matches=$allMatches;
+       truncated=($fileItems.Count -ge 30 -or $dirItems.Count -ge 15);
+       actualState="Found $($allMatches.Count) matching items ($($dirItems.Count) folders, $($fileItems.Count) files)"
+     }
+   }
+
+   'open_file' {
+     if(-not(Test-Path -LiteralPath ([string]$a.path) -PathType Leaf)){throw "File not found: $($a.path)"}
+     Start-Process -FilePath ([string]$a.path)
+     Out @{opened=$a.path;actualState="Launched file $($a.path)"}
+   }
+
+   'move_file' {
+     if(-not(Test-Path -LiteralPath ([string]$a.source) -PathType Leaf)){throw "Source file missing: $($a.source)"}
+     Move-Item -LiteralPath ([string]$a.source) -Destination ([string]$a.destination) -ErrorAction Stop
+     $moved=(Test-Path -LiteralPath ([string]$a.destination) -PathType Leaf)
+     Out @{moved=$moved;actualState="Moved $($a.source) to $($a.destination)"}
+   }
+
+   'delete_file' {
+     Add-Type -AssemblyName Microsoft.VisualBasic
+     [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile([string]$a.path,'OnlyErrorDialogs','SendToRecycleBin')
+     $gone=-not(Test-Path -LiteralPath ([string]$a.path))
+     Out @{recycled=$gone;actualState="Moved $($a.path) to Windows Recycle Bin"}
+   }
+
+   'clipboard_read' {
+     Add-Type -AssemblyName System.Windows.Forms
+     $t=[System.Windows.Forms.Clipboard]::GetText()
+     Out @{text=$t;length=$t.Length;actualState="Read $($t.Length) characters from clipboard"}
+   }
+
+   'clipboard_write' {
+     Set-Clipboard -Value ([string]$a.text)
+     Out @{written=$true;length=([string]$a.text).Length;actualState="Wrote $([string]$a.text).Length characters to clipboard"}
+   }
+
+   'screenshot' {
+     Add-Type -AssemblyName System.Windows.Forms
+     Add-Type -AssemblyName System.Drawing
+     $rect=[System.Windows.Forms.SystemInformation]::VirtualScreen
+     $bmp=New-Object System.Drawing.Bitmap($rect.Width,$rect.Height)
+     $g=[System.Drawing.Graphics]::FromImage($bmp)
+     $g.CopyFromScreen($rect.Left,$rect.Top,0,0,$bmp.Size)
+     $file=Join-Path ([Environment]::GetFolderPath('MyPictures')) ('Jarvis-'+(Get-Date -Format 'yyyyMMdd-HHmmss')+'.png')
+     $bmp.Save($file)
+     $g.Dispose()
+     $bmp.Dispose()
+     Out @{path=$file;actualState="Saved screenshot to $file"}
+   }
+
+   'ui_inspect' {
+      Add-Type -AssemblyName UIAutomationClient
+      Add-Type -AssemblyName UIAutomationTypes
+      $proc=TargetProcess $a
+      if($proc.MainWindowHandle -eq 0){throw "Target process $($proc.ProcessName) has no accessible main window"}
+      $root=[System.Windows.Automation.AutomationElement]::FromHandle($proc.MainWindowHandle)
+      if($null -eq $root){throw 'Target window is inaccessible'}
+      $limit=[Math]::Min(100,[Math]::Max(1,[int]$a.limit));if(-not $a.limit){$limit=60}
+      $found=New-Object 'System.Collections.ArrayList'
+      $queue=New-Object 'System.Collections.Queue'
+      $queue.Enqueue(@{element=$root;depth=0})
+      $scanned=0
+      while($queue.Count -gt 0 -and $found.Count -lt $limit -and $scanned -lt 500){
+        $next=$queue.Dequeue()
+        $scanned++
+        if($next.depth -ge 6){continue}
+        try{$children=$next.element.FindAll([System.Windows.Automation.TreeScope]::Children,[System.Windows.Automation.Condition]::TrueCondition)}catch{continue}
+        foreach($control in $children){
+          if($found.Count -ge $limit){break}
+          try{
+            $cur=$control.Current
+            $controlId=[string]$cur.AutomationId
+            $display=[string]$cur.Name
+            $ctype=[string]$cur.ControlType.ProgrammaticName
+            if($controlId -or $display){
+              [void]$found.Add(@{
+                automationId=$controlId;
+                name=$display.Substring(0,[Math]::Min(160,$display.Length));
+                controlType=$ctype;
+                enabled=[bool]$cur.IsEnabled
+              })
+            }
+            if($next.depth -lt 5){$queue.Enqueue(@{element=$control;depth=$next.depth+1})}
+          }catch{}
+        }
+      }
+      Out @{
+        pid=$proc.Id;
+        processName=$proc.ProcessName;
+        windowTitle=$proc.MainWindowTitle;
+        controls=@($found.ToArray());
+        truncated=($found.Count -ge $limit -or $queue.Count -gt 0);
+        actualState="Inspected $($found.Count) controls in $($proc.MainWindowTitle)"
+      }
+   }
+
+   'ui_automation' {
+      Add-Type -AssemblyName UIAutomationClient
+      Add-Type -AssemblyName UIAutomationTypes
+      $proc=TargetProcess $a
+      if($proc.MainWindowHandle -eq 0){throw "Target process $($proc.ProcessName) has no accessible main window"}
+      $root=[System.Windows.Automation.AutomationElement]::FromHandle($proc.MainWindowHandle)
+      if($null -eq $root){throw 'Target window is inaccessible'}
+      $condition=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty,[string]$a.automationId)
+      $target=$root.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$condition)
+      if($null -eq $target){throw "AutomationId '$($a.automationId)' not found in selected window"}
+      if($a.expectedName -and [string]$target.Current.Name -cne [string]$a.expectedName){throw 'Control name changed; inspect again before clicking'}
+      $patternId=switch([string]$a.action){
+        'invoke' {[System.Windows.Automation.InvokePattern]::Pattern}
+        'toggle' {[System.Windows.Automation.TogglePattern]::Pattern}
+        'set_value' {[System.Windows.Automation.ValuePattern]::Pattern}
+      }
+      $pattern=$null
+      if(-not $target.TryGetCurrentPattern($patternId,[ref]$pattern)){throw 'Control does not expose requested UI Automation pattern'}
+      switch([string]$a.action){
+        'invoke' {$pattern.Invoke()}
+        'toggle' {$pattern.Toggle()}
+        'set_value' {if($pattern.Current.IsReadOnly){throw 'Control is read-only'};$pattern.SetValue([string]$a.value)}
+      }
+      Out @{ok=$true;pid=$proc.Id;automationId=$a.automationId;action=$a.action;actualState="Executed $($a.action) on automationId $($a.automationId)"}
+   }
+
+   default {throw "Unknown or blocked tool '$name'"}
+  }
+}catch{ @{error=$_.Exception.Message;actualState='Execution aborted due to error'}|ConvertTo-Json -Compress;exit 1}
+){$send=$key}
+       else{throw "Unsupported key '$key'. Use a standard named key such as Enter, Tab, Escape, arrows, or F1-F12."}
+     } elseif($action -eq 'hotkey'){
+       if($key -notmatch '^(?:(?:CTRL|ALT|SHIFT)(?:\+(?:CTRL|ALT|SHIFT))*)\+[A-Z0-9]{1,2}     Add-Type -AssemblyName UIAutomationClient
+     Add-Type -AssemblyName UIAutomationTypes
+     $proc=TargetProcess $a
+     if($proc.MainWindowHandle -eq 0){throw "Process $($proc.ProcessName) has no visible window"}
+     $root=[System.Windows.Automation.AutomationElement]::FromHandle($proc.MainWindowHandle)
+     if($null -eq $root){throw 'Window automation tree is inaccessible'}
+
+     $buttonName=[string]$a.name
+     # Search for Button with matching Name
+     $nameCondition=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $buttonName)
+     $target=$root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $nameCondition)
+
+     # Fallback: search case-insensitive substring
+     if($null -eq $target){
+       $allButtons=$root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+       foreach($el in $allButtons){
+         if($el.Current.Name -like "*$buttonName*" -and ($el.Current.ControlType.ProgrammaticName -match 'Button|MenuItem|Hyperlink|ListItem')){
+           $target=$el; break
+         }
+       }
+     }
+
+     if($null -eq $target){throw "Button or clickable element '$buttonName' not found in $($proc.ProcessName)"}
+
+     $invPattern=$null
+     if($target.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$invPattern)){
+       $invPattern.Invoke()
+       Out @{ok=$true;clicked=$true;buttonName=$buttonName;pid=$proc.Id;processName=$proc.ProcessName;actualState="Clicked button '$buttonName' via InvokePattern"}
+     }
+     $togPattern=$null
+     if($target.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$togPattern)){
+       $togPattern.Toggle()
+       Out @{ok=$true;clicked=$true;buttonName=$buttonName;pid=$proc.Id;processName=$proc.ProcessName;actualState="Toggled control '$buttonName' via TogglePattern"}
+     }
+     throw "Control '$buttonName' exists but does not support Invoke or Toggle pattern"
+   }
+
+   'ui_type_text' {
+     Add-Type -AssemblyName UIAutomationClient
+     Add-Type -AssemblyName UIAutomationTypes
+     Add-Type -AssemblyName System.Windows.Forms
+     WinApi
+
+     if($a.name -or $a.pid){
+       $proc=TargetProcess $a
+       if($proc.MainWindowHandle -ne 0){
+         [NativeWindows]::ShowWindow($proc.MainWindowHandle, 9)|Out-Null
+         [NativeWindows]::SetForegroundWindow($proc.MainWindowHandle)|Out-Null
+         Start-Sleep -Milliseconds 150
+       }
+     }
+
+     $text=[string]$a.text
+     $focused=[System.Windows.Automation.AutomationElement]::FocusedElement
+     $usedValuePattern=$false
+
+     if($focused){
+       $valPattern=$null
+       if($focused.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$valPattern)){
+         if(-not $valPattern.Current.IsReadOnly){
+           $valPattern.SetValue($text)
+           $usedValuePattern=$true
+           Out @{ok=$true;typed=$true;method='ValuePattern';textLength=$text.Length;actualState="Entered $text.Length characters via ValuePattern"}
+         }
+       }
+     }
+
+     # Fallback: SendKeys
+     [System.Windows.Forms.SendKeys]::SendWait($text)
+     Out @{ok=$true;typed=$true;method='SendKeys';textLength=$text.Length;actualState="Dispatched $text.Length characters via SendKeys into focused element"}
+   }
+
+   'ui_read_window_text' {
+     Add-Type -AssemblyName UIAutomationClient
+     Add-Type -AssemblyName UIAutomationTypes
+     $proc=TargetProcess $a
+     if($proc.MainWindowHandle -eq 0){throw "Target process $($proc.ProcessName) has no visible window"}
+     $root=[System.Windows.Automation.AutomationElement]::FromHandle($proc.MainWindowHandle)
+     if($null -eq $root){throw 'Window automation tree is inaccessible'}
+
+     $limit=if($a.limit){[int]$a.limit}else{100}
+     $children=$root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+     $lines=@()
+     foreach($c in $children){
+       if($lines.Count -ge $limit){break}
+       try{
+         $n=[string]$c.Current.Name
+         if($n.Trim().Length -gt 0 -and $lines -notcontains $n){
+           $lines += $n.Trim()
+         }
+       }catch{}
+     }
+     $textBlock=$lines -join "`n"
+     Out @{
+       pid=$proc.Id;
+       processName=$proc.ProcessName;
+       windowTitle=$proc.MainWindowTitle;
+       elementCount=$lines.Count;
+       text=$textBlock;
+       actualState="Extracted $($lines.Count) visible text elements from $($proc.MainWindowTitle)"
+     }
+   }
+
+   'open_website' {
+     Start-Process -FilePath ([string]$a.url)
+     Out @{opened=$a.url;actualState="Opened URL $($a.url) in default browser"}
+   }
+
+   'youtube_search' {
+     $u='https://www.youtube.com/results?search_query='+[uri]::EscapeDataString([string]$a.query)
+     Start-Process $u
+     Out @{opened=$u;query=$a.query;actualState="Opened YouTube search results for '$($a.query)'"}
+   }
+
+   'screen_brightness' {
+     $m=Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightnessMethods -ErrorAction Stop|Select-Object -First 1
+     if(-not $m){throw 'Brightness control not supported on this monitor'}
+     $m|Invoke-CimMethod -MethodName WmiSetBrightness -Arguments @{Timeout=1;Brightness=[byte]$a.percent}|Out-Null
+     Out @{brightness=$a.percent;actualState="Set internal display brightness to $($a.percent)%"}
+   }
+
+   'system_radio' {
+     if($a.device -ne 'wifi'){
+       $uri=if($a.device -eq 'bluetooth'){'ms-settings:bluetooth'}else{'ms-settings:network-airplanemode'}
+       Start-Process -FilePath $uri
+       Out @{status='manual_action_required';device=$a.device;requestedEnabled=$a.enabled;settingsOpened=$uri;actualState="Opened settings page $uri"}
+     }
+     $identity=[System.Security.Principal.WindowsIdentity]::GetCurrent()
+     $principal=New-Object System.Security.Principal.WindowsPrincipal($identity)
+     if(-not $principal.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)){
+       throw 'Wi-Fi adapter changes require Administrator rights. Jarvis will not elevate itself.'
+     }
+     $adapt=Get-NetAdapter -Physical|Where-Object {$_.InterfaceDescription -match 'Wi-Fi|Wireless|802.11'}|Select-Object -First 1
+     if(-not $adapt){throw 'Wi-Fi adapter not found'}
+     if($a.enabled){Enable-NetAdapter -Name $adapt.Name -Confirm:$false -ErrorAction Stop}else{Disable-NetAdapter -Name $adapt.Name -Confirm:$false -ErrorAction Stop}
+     Out @{ok=$true;requiresAdmin=$true;actualState="Wi-Fi adapter $($adapt.Name) $(if($a.enabled){'enabled'}else{'disabled'})"}
+   }
+
+   'dark_mode' {
+     $reg='HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+     Set-ItemProperty -Path $reg -Name AppsUseLightTheme -Value ([int](!$a.enabled))
+     Set-ItemProperty -Path $reg -Name SystemUsesLightTheme -Value ([int](!$a.enabled))
+     Out @{ok=$true;darkMode=[bool]$a.enabled;actualState=if($a.enabled){'Windows dark mode enabled'}else{'Windows light mode enabled'}}
+   }
+
+   'open_folder' {
+     if(-not (Test-Path -LiteralPath ([string]$a.path) -PathType Container)){throw "Folder not found: $($a.path)"}
+     Start-Process -FilePath 'explorer.exe' -ArgumentList @([string]$a.path)
+     Out @{opened=$a.path;actualState="Opened Explorer in $($a.path)"}
+   }
+
+   'find_file' {
+     $searchName = [string]$a.name
+     $roots = if($a.root){
+       if(-not(Test-Path -LiteralPath ([string]$a.root) -PathType Container)){throw "Search root missing: $($a.root)"}
+       @([string]$a.root)
+     } else {
+       @(
+         "$env:USERPROFILE\Downloads",
+         "$env:USERPROFILE\Desktop",
+         [Environment]::GetFolderPath('MyDocuments'),
+         "$env:USERPROFILE\Projects",
+         "$env:USERPROFILE\source"
+       ) | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Container) }
+     }
+     $fileItems = New-Object 'System.Collections.Generic.List[string]'
+     $dirItems = New-Object 'System.Collections.Generic.List[string]'
+     foreach($r in $roots){
+       if($dirItems.Count -lt 15){
+         Get-ChildItem -LiteralPath $r -Directory -Depth 3 -ErrorAction SilentlyContinue |
+           Where-Object { $_.Name -like ('*'+$searchName+'*') -and $_.FullName -notmatch '\\(?:node_modules|\.git|\.next|dist)\\' } |
+           Select-Object -First 15 |
+           ForEach-Object { if(-not $dirItems.Contains($_.FullName)){ [void]$dirItems.Add($_.FullName) } }
+       }
+       if($fileItems.Count -lt 30){
+         Get-ChildItem -LiteralPath $r -File -Depth 4 -ErrorAction SilentlyContinue |
+           Where-Object { $_.Name -like ('*'+$searchName+'*') -and $_.FullName -notmatch '\\(?:node_modules|\.git|\.next|dist)\\' } |
+           Select-Object -First 30 |
+           ForEach-Object { if(-not $fileItems.Contains($_.FullName)){ [void]$fileItems.Add($_.FullName) } }
+       }
+     }
+     $allMatches = @($dirItems.ToArray() + $fileItems.ToArray())
+     Out @{
+       files=@($fileItems.ToArray());
+       directories=@($dirItems.ToArray());
+       matches=$allMatches;
+       truncated=($fileItems.Count -ge 30 -or $dirItems.Count -ge 15);
+       actualState="Found $($allMatches.Count) matching items ($($dirItems.Count) folders, $($fileItems.Count) files)"
+     }
+   }
+
+   'open_file' {
+     if(-not(Test-Path -LiteralPath ([string]$a.path) -PathType Leaf)){throw "File not found: $($a.path)"}
+     Start-Process -FilePath ([string]$a.path)
+     Out @{opened=$a.path;actualState="Launched file $($a.path)"}
+   }
+
+   'move_file' {
+     if(-not(Test-Path -LiteralPath ([string]$a.source) -PathType Leaf)){throw "Source file missing: $($a.source)"}
+     Move-Item -LiteralPath ([string]$a.source) -Destination ([string]$a.destination) -ErrorAction Stop
+     $moved=(Test-Path -LiteralPath ([string]$a.destination) -PathType Leaf)
+     Out @{moved=$moved;actualState="Moved $($a.source) to $($a.destination)"}
+   }
+
+   'delete_file' {
+     Add-Type -AssemblyName Microsoft.VisualBasic
+     [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile([string]$a.path,'OnlyErrorDialogs','SendToRecycleBin')
+     $gone=-not(Test-Path -LiteralPath ([string]$a.path))
+     Out @{recycled=$gone;actualState="Moved $($a.path) to Windows Recycle Bin"}
+   }
+
+   'clipboard_read' {
+     Add-Type -AssemblyName System.Windows.Forms
+     $t=[System.Windows.Forms.Clipboard]::GetText()
+     Out @{text=$t;length=$t.Length;actualState="Read $($t.Length) characters from clipboard"}
+   }
+
+   'clipboard_write' {
+     Set-Clipboard -Value ([string]$a.text)
+     Out @{written=$true;length=([string]$a.text).Length;actualState="Wrote $([string]$a.text).Length characters to clipboard"}
+   }
+
+   'screenshot' {
+     Add-Type -AssemblyName System.Windows.Forms
+     Add-Type -AssemblyName System.Drawing
+     $rect=[System.Windows.Forms.SystemInformation]::VirtualScreen
+     $bmp=New-Object System.Drawing.Bitmap($rect.Width,$rect.Height)
+     $g=[System.Drawing.Graphics]::FromImage($bmp)
+     $g.CopyFromScreen($rect.Left,$rect.Top,0,0,$bmp.Size)
+     $file=Join-Path ([Environment]::GetFolderPath('MyPictures')) ('Jarvis-'+(Get-Date -Format 'yyyyMMdd-HHmmss')+'.png')
+     $bmp.Save($file)
+     $g.Dispose()
+     $bmp.Dispose()
+     Out @{path=$file;actualState="Saved screenshot to $file"}
+   }
+
+   'ui_inspect' {
+      Add-Type -AssemblyName UIAutomationClient
+      Add-Type -AssemblyName UIAutomationTypes
+      $proc=TargetProcess $a
+      if($proc.MainWindowHandle -eq 0){throw "Target process $($proc.ProcessName) has no accessible main window"}
+      $root=[System.Windows.Automation.AutomationElement]::FromHandle($proc.MainWindowHandle)
+      if($null -eq $root){throw 'Target window is inaccessible'}
+      $limit=[Math]::Min(100,[Math]::Max(1,[int]$a.limit));if(-not $a.limit){$limit=60}
+      $found=New-Object 'System.Collections.ArrayList'
+      $queue=New-Object 'System.Collections.Queue'
+      $queue.Enqueue(@{element=$root;depth=0})
+      $scanned=0
+      while($queue.Count -gt 0 -and $found.Count -lt $limit -and $scanned -lt 500){
+        $next=$queue.Dequeue()
+        $scanned++
+        if($next.depth -ge 6){continue}
+        try{$children=$next.element.FindAll([System.Windows.Automation.TreeScope]::Children,[System.Windows.Automation.Condition]::TrueCondition)}catch{continue}
+        foreach($control in $children){
+          if($found.Count -ge $limit){break}
+          try{
+            $cur=$control.Current
+            $controlId=[string]$cur.AutomationId
+            $display=[string]$cur.Name
+            $ctype=[string]$cur.ControlType.ProgrammaticName
+            if($controlId -or $display){
+              [void]$found.Add(@{
+                automationId=$controlId;
+                name=$display.Substring(0,[Math]::Min(160,$display.Length));
+                controlType=$ctype;
+                enabled=[bool]$cur.IsEnabled
+              })
+            }
+            if($next.depth -lt 5){$queue.Enqueue(@{element=$control;depth=$next.depth+1})}
+          }catch{}
+        }
+      }
+      Out @{
+        pid=$proc.Id;
+        processName=$proc.ProcessName;
+        windowTitle=$proc.MainWindowTitle;
+        controls=@($found.ToArray());
+        truncated=($found.Count -ge $limit -or $queue.Count -gt 0);
+        actualState="Inspected $($found.Count) controls in $($proc.MainWindowTitle)"
+      }
+   }
+
+   'ui_automation' {
+      Add-Type -AssemblyName UIAutomationClient
+      Add-Type -AssemblyName UIAutomationTypes
+      $proc=TargetProcess $a
+      if($proc.MainWindowHandle -eq 0){throw "Target process $($proc.ProcessName) has no accessible main window"}
+      $root=[System.Windows.Automation.AutomationElement]::FromHandle($proc.MainWindowHandle)
+      if($null -eq $root){throw 'Target window is inaccessible'}
+      $condition=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty,[string]$a.automationId)
+      $target=$root.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$condition)
+      if($null -eq $target){throw "AutomationId '$($a.automationId)' not found in selected window"}
+      if($a.expectedName -and [string]$target.Current.Name -cne [string]$a.expectedName){throw 'Control name changed; inspect again before clicking'}
+      $patternId=switch([string]$a.action){
+        'invoke' {[System.Windows.Automation.InvokePattern]::Pattern}
+        'toggle' {[System.Windows.Automation.TogglePattern]::Pattern}
+        'set_value' {[System.Windows.Automation.ValuePattern]::Pattern}
+      }
+      $pattern=$null
+      if(-not $target.TryGetCurrentPattern($patternId,[ref]$pattern)){throw 'Control does not expose requested UI Automation pattern'}
+      switch([string]$a.action){
+        'invoke' {$pattern.Invoke()}
+        'toggle' {$pattern.Toggle()}
+        'set_value' {if($pattern.Current.IsReadOnly){throw 'Control is read-only'};$pattern.SetValue([string]$a.value)}
+      }
+      Out @{ok=$true;pid=$proc.Id;automationId=$a.automationId;action=$a.action;actualState="Executed $($a.action) on automationId $($a.automationId)"}
+   }
+
+   default {throw "Unknown or blocked tool '$name'"}
+  }
+}catch{ @{error=$_.Exception.Message;actualState='Execution aborted due to error'}|ConvertTo-Json -Compress;exit 1}
+){
+         throw 'Supported shortcuts use modifiers such as CTRL+L, CTRL+SHIFT+T, or ALT+F4.'
+       }
+       $parts=$key.ToUpperInvariant().Split('+')
+       $mods=$parts[0..($parts.Length-2)]
+       $main=$parts[$parts.Length-1]
+       foreach($mod in $mods){
+         switch($mod){'CTRL'{$send+='^'}'ALT'{$send+='%'}'SHIFT'{$send+='+'}}
+       }
+       if($main -match '^F(?:[1-9]|1[0-2])     Add-Type -AssemblyName UIAutomationClient
+     Add-Type -AssemblyName UIAutomationTypes
+     $proc=TargetProcess $a
+     if($proc.MainWindowHandle -eq 0){throw "Process $($proc.ProcessName) has no visible window"}
+     $root=[System.Windows.Automation.AutomationElement]::FromHandle($proc.MainWindowHandle)
+     if($null -eq $root){throw 'Window automation tree is inaccessible'}
+
+     $buttonName=[string]$a.name
+     # Search for Button with matching Name
+     $nameCondition=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $buttonName)
+     $target=$root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $nameCondition)
+
+     # Fallback: search case-insensitive substring
+     if($null -eq $target){
+       $allButtons=$root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+       foreach($el in $allButtons){
+         if($el.Current.Name -like "*$buttonName*" -and ($el.Current.ControlType.ProgrammaticName -match 'Button|MenuItem|Hyperlink|ListItem')){
+           $target=$el; break
+         }
+       }
+     }
+
+     if($null -eq $target){throw "Button or clickable element '$buttonName' not found in $($proc.ProcessName)"}
+
+     $invPattern=$null
+     if($target.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$invPattern)){
+       $invPattern.Invoke()
+       Out @{ok=$true;clicked=$true;buttonName=$buttonName;pid=$proc.Id;processName=$proc.ProcessName;actualState="Clicked button '$buttonName' via InvokePattern"}
+     }
+     $togPattern=$null
+     if($target.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$togPattern)){
+       $togPattern.Toggle()
+       Out @{ok=$true;clicked=$true;buttonName=$buttonName;pid=$proc.Id;processName=$proc.ProcessName;actualState="Toggled control '$buttonName' via TogglePattern"}
+     }
+     throw "Control '$buttonName' exists but does not support Invoke or Toggle pattern"
+   }
+
+   'ui_type_text' {
+     Add-Type -AssemblyName UIAutomationClient
+     Add-Type -AssemblyName UIAutomationTypes
+     Add-Type -AssemblyName System.Windows.Forms
+     WinApi
+
+     if($a.name -or $a.pid){
+       $proc=TargetProcess $a
+       if($proc.MainWindowHandle -ne 0){
+         [NativeWindows]::ShowWindow($proc.MainWindowHandle, 9)|Out-Null
+         [NativeWindows]::SetForegroundWindow($proc.MainWindowHandle)|Out-Null
+         Start-Sleep -Milliseconds 150
+       }
+     }
+
+     $text=[string]$a.text
+     $focused=[System.Windows.Automation.AutomationElement]::FocusedElement
+     $usedValuePattern=$false
+
+     if($focused){
+       $valPattern=$null
+       if($focused.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$valPattern)){
+         if(-not $valPattern.Current.IsReadOnly){
+           $valPattern.SetValue($text)
+           $usedValuePattern=$true
+           Out @{ok=$true;typed=$true;method='ValuePattern';textLength=$text.Length;actualState="Entered $text.Length characters via ValuePattern"}
+         }
+       }
+     }
+
+     # Fallback: SendKeys
+     [System.Windows.Forms.SendKeys]::SendWait($text)
+     Out @{ok=$true;typed=$true;method='SendKeys';textLength=$text.Length;actualState="Dispatched $text.Length characters via SendKeys into focused element"}
+   }
+
+   'ui_read_window_text' {
+     Add-Type -AssemblyName UIAutomationClient
+     Add-Type -AssemblyName UIAutomationTypes
+     $proc=TargetProcess $a
+     if($proc.MainWindowHandle -eq 0){throw "Target process $($proc.ProcessName) has no visible window"}
+     $root=[System.Windows.Automation.AutomationElement]::FromHandle($proc.MainWindowHandle)
+     if($null -eq $root){throw 'Window automation tree is inaccessible'}
+
+     $limit=if($a.limit){[int]$a.limit}else{100}
+     $children=$root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+     $lines=@()
+     foreach($c in $children){
+       if($lines.Count -ge $limit){break}
+       try{
+         $n=[string]$c.Current.Name
+         if($n.Trim().Length -gt 0 -and $lines -notcontains $n){
+           $lines += $n.Trim()
+         }
+       }catch{}
+     }
+     $textBlock=$lines -join "`n"
+     Out @{
+       pid=$proc.Id;
+       processName=$proc.ProcessName;
+       windowTitle=$proc.MainWindowTitle;
+       elementCount=$lines.Count;
+       text=$textBlock;
+       actualState="Extracted $($lines.Count) visible text elements from $($proc.MainWindowTitle)"
+     }
+   }
+
+   'open_website' {
+     Start-Process -FilePath ([string]$a.url)
+     Out @{opened=$a.url;actualState="Opened URL $($a.url) in default browser"}
+   }
+
+   'youtube_search' {
+     $u='https://www.youtube.com/results?search_query='+[uri]::EscapeDataString([string]$a.query)
+     Start-Process $u
+     Out @{opened=$u;query=$a.query;actualState="Opened YouTube search results for '$($a.query)'"}
+   }
+
+   'screen_brightness' {
+     $m=Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightnessMethods -ErrorAction Stop|Select-Object -First 1
+     if(-not $m){throw 'Brightness control not supported on this monitor'}
+     $m|Invoke-CimMethod -MethodName WmiSetBrightness -Arguments @{Timeout=1;Brightness=[byte]$a.percent}|Out-Null
+     Out @{brightness=$a.percent;actualState="Set internal display brightness to $($a.percent)%"}
+   }
+
+   'system_radio' {
+     if($a.device -ne 'wifi'){
+       $uri=if($a.device -eq 'bluetooth'){'ms-settings:bluetooth'}else{'ms-settings:network-airplanemode'}
+       Start-Process -FilePath $uri
+       Out @{status='manual_action_required';device=$a.device;requestedEnabled=$a.enabled;settingsOpened=$uri;actualState="Opened settings page $uri"}
+     }
+     $identity=[System.Security.Principal.WindowsIdentity]::GetCurrent()
+     $principal=New-Object System.Security.Principal.WindowsPrincipal($identity)
+     if(-not $principal.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)){
+       throw 'Wi-Fi adapter changes require Administrator rights. Jarvis will not elevate itself.'
+     }
+     $adapt=Get-NetAdapter -Physical|Where-Object {$_.InterfaceDescription -match 'Wi-Fi|Wireless|802.11'}|Select-Object -First 1
+     if(-not $adapt){throw 'Wi-Fi adapter not found'}
+     if($a.enabled){Enable-NetAdapter -Name $adapt.Name -Confirm:$false -ErrorAction Stop}else{Disable-NetAdapter -Name $adapt.Name -Confirm:$false -ErrorAction Stop}
+     Out @{ok=$true;requiresAdmin=$true;actualState="Wi-Fi adapter $($adapt.Name) $(if($a.enabled){'enabled'}else{'disabled'})"}
+   }
+
+   'dark_mode' {
+     $reg='HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+     Set-ItemProperty -Path $reg -Name AppsUseLightTheme -Value ([int](!$a.enabled))
+     Set-ItemProperty -Path $reg -Name SystemUsesLightTheme -Value ([int](!$a.enabled))
+     Out @{ok=$true;darkMode=[bool]$a.enabled;actualState=if($a.enabled){'Windows dark mode enabled'}else{'Windows light mode enabled'}}
+   }
+
+   'open_folder' {
+     if(-not (Test-Path -LiteralPath ([string]$a.path) -PathType Container)){throw "Folder not found: $($a.path)"}
+     Start-Process -FilePath 'explorer.exe' -ArgumentList @([string]$a.path)
+     Out @{opened=$a.path;actualState="Opened Explorer in $($a.path)"}
+   }
+
+   'find_file' {
+     $searchName = [string]$a.name
+     $roots = if($a.root){
+       if(-not(Test-Path -LiteralPath ([string]$a.root) -PathType Container)){throw "Search root missing: $($a.root)"}
+       @([string]$a.root)
+     } else {
+       @(
+         "$env:USERPROFILE\Downloads",
+         "$env:USERPROFILE\Desktop",
+         [Environment]::GetFolderPath('MyDocuments'),
+         "$env:USERPROFILE\Projects",
+         "$env:USERPROFILE\source"
+       ) | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Container) }
+     }
+     $fileItems = New-Object 'System.Collections.Generic.List[string]'
+     $dirItems = New-Object 'System.Collections.Generic.List[string]'
+     foreach($r in $roots){
+       if($dirItems.Count -lt 15){
+         Get-ChildItem -LiteralPath $r -Directory -Depth 3 -ErrorAction SilentlyContinue |
+           Where-Object { $_.Name -like ('*'+$searchName+'*') -and $_.FullName -notmatch '\\(?:node_modules|\.git|\.next|dist)\\' } |
+           Select-Object -First 15 |
+           ForEach-Object { if(-not $dirItems.Contains($_.FullName)){ [void]$dirItems.Add($_.FullName) } }
+       }
+       if($fileItems.Count -lt 30){
+         Get-ChildItem -LiteralPath $r -File -Depth 4 -ErrorAction SilentlyContinue |
+           Where-Object { $_.Name -like ('*'+$searchName+'*') -and $_.FullName -notmatch '\\(?:node_modules|\.git|\.next|dist)\\' } |
+           Select-Object -First 30 |
+           ForEach-Object { if(-not $fileItems.Contains($_.FullName)){ [void]$fileItems.Add($_.FullName) } }
+       }
+     }
+     $allMatches = @($dirItems.ToArray() + $fileItems.ToArray())
+     Out @{
+       files=@($fileItems.ToArray());
+       directories=@($dirItems.ToArray());
+       matches=$allMatches;
+       truncated=($fileItems.Count -ge 30 -or $dirItems.Count -ge 15);
+       actualState="Found $($allMatches.Count) matching items ($($dirItems.Count) folders, $($fileItems.Count) files)"
+     }
+   }
+
+   'open_file' {
+     if(-not(Test-Path -LiteralPath ([string]$a.path) -PathType Leaf)){throw "File not found: $($a.path)"}
+     Start-Process -FilePath ([string]$a.path)
+     Out @{opened=$a.path;actualState="Launched file $($a.path)"}
+   }
+
+   'move_file' {
+     if(-not(Test-Path -LiteralPath ([string]$a.source) -PathType Leaf)){throw "Source file missing: $($a.source)"}
+     Move-Item -LiteralPath ([string]$a.source) -Destination ([string]$a.destination) -ErrorAction Stop
+     $moved=(Test-Path -LiteralPath ([string]$a.destination) -PathType Leaf)
+     Out @{moved=$moved;actualState="Moved $($a.source) to $($a.destination)"}
+   }
+
+   'delete_file' {
+     Add-Type -AssemblyName Microsoft.VisualBasic
+     [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile([string]$a.path,'OnlyErrorDialogs','SendToRecycleBin')
+     $gone=-not(Test-Path -LiteralPath ([string]$a.path))
+     Out @{recycled=$gone;actualState="Moved $($a.path) to Windows Recycle Bin"}
+   }
+
+   'clipboard_read' {
+     Add-Type -AssemblyName System.Windows.Forms
+     $t=[System.Windows.Forms.Clipboard]::GetText()
+     Out @{text=$t;length=$t.Length;actualState="Read $($t.Length) characters from clipboard"}
+   }
+
+   'clipboard_write' {
+     Set-Clipboard -Value ([string]$a.text)
+     Out @{written=$true;length=([string]$a.text).Length;actualState="Wrote $([string]$a.text).Length characters to clipboard"}
+   }
+
+   'screenshot' {
+     Add-Type -AssemblyName System.Windows.Forms
+     Add-Type -AssemblyName System.Drawing
+     $rect=[System.Windows.Forms.SystemInformation]::VirtualScreen
+     $bmp=New-Object System.Drawing.Bitmap($rect.Width,$rect.Height)
+     $g=[System.Drawing.Graphics]::FromImage($bmp)
+     $g.CopyFromScreen($rect.Left,$rect.Top,0,0,$bmp.Size)
+     $file=Join-Path ([Environment]::GetFolderPath('MyPictures')) ('Jarvis-'+(Get-Date -Format 'yyyyMMdd-HHmmss')+'.png')
+     $bmp.Save($file)
+     $g.Dispose()
+     $bmp.Dispose()
+     Out @{path=$file;actualState="Saved screenshot to $file"}
+   }
+
+   'ui_inspect' {
+      Add-Type -AssemblyName UIAutomationClient
+      Add-Type -AssemblyName UIAutomationTypes
+      $proc=TargetProcess $a
+      if($proc.MainWindowHandle -eq 0){throw "Target process $($proc.ProcessName) has no accessible main window"}
+      $root=[System.Windows.Automation.AutomationElement]::FromHandle($proc.MainWindowHandle)
+      if($null -eq $root){throw 'Target window is inaccessible'}
+      $limit=[Math]::Min(100,[Math]::Max(1,[int]$a.limit));if(-not $a.limit){$limit=60}
+      $found=New-Object 'System.Collections.ArrayList'
+      $queue=New-Object 'System.Collections.Queue'
+      $queue.Enqueue(@{element=$root;depth=0})
+      $scanned=0
+      while($queue.Count -gt 0 -and $found.Count -lt $limit -and $scanned -lt 500){
+        $next=$queue.Dequeue()
+        $scanned++
+        if($next.depth -ge 6){continue}
+        try{$children=$next.element.FindAll([System.Windows.Automation.TreeScope]::Children,[System.Windows.Automation.Condition]::TrueCondition)}catch{continue}
+        foreach($control in $children){
+          if($found.Count -ge $limit){break}
+          try{
+            $cur=$control.Current
+            $controlId=[string]$cur.AutomationId
+            $display=[string]$cur.Name
+            $ctype=[string]$cur.ControlType.ProgrammaticName
+            if($controlId -or $display){
+              [void]$found.Add(@{
+                automationId=$controlId;
+                name=$display.Substring(0,[Math]::Min(160,$display.Length));
+                controlType=$ctype;
+                enabled=[bool]$cur.IsEnabled
+              })
+            }
+            if($next.depth -lt 5){$queue.Enqueue(@{element=$control;depth=$next.depth+1})}
+          }catch{}
+        }
+      }
+      Out @{
+        pid=$proc.Id;
+        processName=$proc.ProcessName;
+        windowTitle=$proc.MainWindowTitle;
+        controls=@($found.ToArray());
+        truncated=($found.Count -ge $limit -or $queue.Count -gt 0);
+        actualState="Inspected $($found.Count) controls in $($proc.MainWindowTitle)"
+      }
+   }
+
+   'ui_automation' {
+      Add-Type -AssemblyName UIAutomationClient
+      Add-Type -AssemblyName UIAutomationTypes
+      $proc=TargetProcess $a
+      if($proc.MainWindowHandle -eq 0){throw "Target process $($proc.ProcessName) has no accessible main window"}
+      $root=[System.Windows.Automation.AutomationElement]::FromHandle($proc.MainWindowHandle)
+      if($null -eq $root){throw 'Target window is inaccessible'}
+      $condition=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty,[string]$a.automationId)
+      $target=$root.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$condition)
+      if($null -eq $target){throw "AutomationId '$($a.automationId)' not found in selected window"}
+      if($a.expectedName -and [string]$target.Current.Name -cne [string]$a.expectedName){throw 'Control name changed; inspect again before clicking'}
+      $patternId=switch([string]$a.action){
+        'invoke' {[System.Windows.Automation.InvokePattern]::Pattern}
+        'toggle' {[System.Windows.Automation.TogglePattern]::Pattern}
+        'set_value' {[System.Windows.Automation.ValuePattern]::Pattern}
+      }
+      $pattern=$null
+      if(-not $target.TryGetCurrentPattern($patternId,[ref]$pattern)){throw 'Control does not expose requested UI Automation pattern'}
+      switch([string]$a.action){
+        'invoke' {$pattern.Invoke()}
+        'toggle' {$pattern.Toggle()}
+        'set_value' {if($pattern.Current.IsReadOnly){throw 'Control is read-only'};$pattern.SetValue([string]$a.value)}
+      }
+      Out @{ok=$true;pid=$proc.Id;automationId=$a.automationId;action=$a.action;actualState="Executed $($a.action) on automationId $($a.automationId)"}
+   }
+
+   default {throw "Unknown or blocked tool '$name'"}
+  }
+}catch{ @{error=$_.Exception.Message;actualState='Execution aborted due to error'}|ConvertTo-Json -Compress;exit 1}
+){$send+='{'+$main+'}'}else{$send+=$main}
+     } else {throw "Unsupported keyboard action '$action'"}
+     [System.Windows.Forms.SendKeys]::SendWait($send)
+     Out @{ok=$true;action=$action;key=$key;actualState="Sent keyboard input '$key' to the foreground window"}
+   }
+
+   'computer_screen' {
+     Add-Type -AssemblyName System.Windows.Forms
+     Add-Type -AssemblyName System.Drawing
+     $rect=[System.Windows.Forms.SystemInformation]::VirtualScreen
+     if($rect.Width -le 0 -or $rect.Height -le 0){throw 'Windows did not report a usable desktop screen'}
+     $scale=[Math]::Min(1.0,[Math]::Min(1280.0/$rect.Width,900.0/$rect.Height))
+     $outW=[Math]::Max(1,[int][Math]::Round($rect.Width*$scale))
+     $outH=[Math]::Max(1,[int][Math]::Round($rect.Height*$scale))
+     $source=New-Object System.Drawing.Bitmap($rect.Width,$rect.Height)
+     $graphics=[System.Drawing.Graphics]::FromImage($source)
+     $graphics.CopyFromScreen($rect.Left,$rect.Top,0,0,$source.Size)
+     $scaled=New-Object System.Drawing.Bitmap($outW,$outH)
+     $scaledGraphics=[System.Drawing.Graphics]::FromImage($scaled)
+     $scaledGraphics.InterpolationMode=[System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+     $scaledGraphics.DrawImage($source,0,0,$outW,$outH)
+     $stream=New-Object System.IO.MemoryStream
+     $codec=[System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object {$_.MimeType -eq 'image/jpeg'} | Select-Object -First 1
+     $params=New-Object System.Drawing.Imaging.EncoderParameters(1)
+     $params.Param[0]=New-Object System.Drawing.Imaging.EncoderParameter([System.Drawing.Imaging.Encoder]::Quality,[long]58)
+     $scaled.Save($stream,$codec,$params)
+     $base64=[Convert]::ToBase64String($stream.ToArray())
+     $active=Get-Process -ErrorAction SilentlyContinue | Where-Object {$_.MainWindowHandle -ne 0} | Select-Object -First 1
+     $stream.Dispose();$params.Dispose();$scaledGraphics.Dispose();$scaled.Dispose();$graphics.Dispose();$source.Dispose()
+     if($base64.Length -gt 900000){throw 'Compressed desktop screenshot exceeded the safe transfer limit'}
+     Out @{
+       ok=$true;
+       mimeType='image/jpeg';
+       imageBase64=$base64;
+       screen=@{left=$rect.Left;top=$rect.Top;width=$rect.Width;height=$rect.Height;imageWidth=$outW;imageHeight=$outH};
+       activeWindowTitle=if($active){$active.MainWindowTitle}else{''};
+       actualState="Captured a compressed desktop view ($outW x $outH) for visual inspection"
+     }
+   }
+
    'ui_click_button' {
      Add-Type -AssemblyName UIAutomationClient
      Add-Type -AssemblyName UIAutomationTypes
