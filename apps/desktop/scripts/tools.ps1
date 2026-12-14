@@ -201,6 +201,19 @@ public class NativeWindows {
    'open_app' {
     $rawQ=([string]$a.name).Trim()
     $workspaceArg=if($a.workspace){([string]$a.workspace).Trim()}else{''}
+    $rawCommand = $rawQ.Trim().TrimEnd('.', '!', '?', '؟')
+    if(
+      $rawCommand -match '^(?:(?:hey|hi|hello)\s+)?(?:jarvis[\s,:;-]+)?(?:(?:please|pls|kindly)\s+)?(?:open|launch|start|run)\s+(?:the\s+)?(?:app|application|desktop\s+app|program|software|window)$' -or
+      $rawCommand -match '^(?:app|application|desktop\s+app|program|software|window)$'
+    ){
+      Out @{
+        status='not_found'
+        verified=$false
+        query=$rawQ
+        actualState='No specific application name was provided'
+        message='Please specify which application you want me to open.'
+      }
+    }
     $q = NormalizeAppQuery $rawQ
     if([string]::IsNullOrWhiteSpace($q)){
       Out @{
