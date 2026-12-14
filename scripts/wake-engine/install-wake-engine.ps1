@@ -148,5 +148,5 @@ if ($LASTEXITCODE -ne 0) {
     exit 1
 }
 
-Write-Host "JARVIS local wake engine installed and verified at $Root" -ForegroundColor Green
+Write-Host "JARVIS local wake model installed and self-tested at $Root. Microphone access is checked when JARVIS starts." -ForegroundColor Green
 exit 0

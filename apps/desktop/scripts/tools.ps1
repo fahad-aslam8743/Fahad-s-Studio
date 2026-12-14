@@ -31,6 +31,28 @@ try {
     return @($apps | Sort-Object name -Unique)
   }
 
+  function NormalizeAppQuery([string]$value) {
+    if ([string]::IsNullOrWhiteSpace($value)) { return '' }
+    $q = $value.Normalize([System.Text.NormalizationForm]::FormKC).Trim()
+    $q = $q -replace '^[\s,;:.!?،۔]+|[\s,;:.!?،۔]+$', ''
+    for ($i = 0; $i -lt 4; $i++) {
+      $before = $q
+      $q = $q -replace '^(?:(?:hey|hi|hello|okay|ok)\s+)?(?:jarvis|جاروس)\s*[,،:;-]?\s*', ''
+      $q = $q -replace '^(?:(?:please|pls|kindly|plz)\s+)?(?:can|could|would|will)\s+you\s+(?:please\s+)?', ''
+      $q = $q -replace '^(?:please|pls|kindly|plz)\s+', ''
+      $q = $q -replace '^(?:open|launch|start|run|khol\s+do|kholo|chalao|chalu\s+karo|کھولو|کھول\s+دو)\s+', ''
+      $q = $q -replace '^(?:the|an|a|my)\s+', ''
+      $q = $q -replace '\s+(?:khol(?:o|\s+do|\s+dein)?|chalao|chala\s+do|chalu\s+karo|open\s+karo|start\s+karo)$', ''
+      $q = $q -replace '\s+(?:please|pls|kindly|for me|now|thanks?)$', ''
+      $q = $q -replace '\s+(?:desktop\s+app|application|app|program|software|window|ko|کو|ایپ)$', ''
+      $q = $q.Trim() -replace '^[\s,;:.!?،۔]+|[\s,;:.!?،۔]+$', ''
+      if ($q -eq $before) { break }
+    }
+    $q = (($q -replace '\s+', ' ').Trim().ToLowerInvariant())
+    if ($q -match '^(?:app|application|desktop app|program|software|window)$') { return '' }
+    return $q
+  }
+
   function U([string]$esc) {
     return [regex]::Unescape($esc)
   }
@@ -39,7 +61,7 @@ try {
     foreach($c in $candidates){
       if([string]::IsNullOrWhiteSpace($c)){ continue }
       if(Test-Path -LiteralPath $c){ return $c }
-      $cmd = Get-Command $c -ErrorAction SilentlyContinue | Select-Object -First 1
+      $cmd = Get-Command $c -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
       if($cmd -and $cmd.Source){ return $cmd.Source }
       $leaf = [System.IO.Path]::GetFileName($c)
       foreach($regRoot in @('HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths','HKLM:\Software\Microsoft\Windows\CurrentVersion\App Paths')){
@@ -167,6 +189,10 @@ public class NativeWindows {
   }
 
   switch($name){
+   'normalize_app_query' {
+     Out @{status='ok'; query=(NormalizeAppQuery ([string]$a.query))}
+   }
+
    'list_installed_apps' {
      $apps=@(AppList)
      Out @{apps=$apps; count=$apps.Count; status='ok'; actualState='Enumerated installed Start Menu and UWP applications'}
@@ -175,10 +201,29 @@ public class NativeWindows {
    'open_app' {
     $rawQ=([string]$a.name).Trim()
     $workspaceArg=if($a.workspace){([string]$a.workspace).Trim()}else{''}
-    $verbPat = "^(?:open|launch|start|run|khol\s+do|kholo|chalao|chalu\s+karo|$(U '\u0916\u094B\u0932\u094B')|$(U '\u0916\u094B\u0932\u0947\u0902')|$(U '\u06A9\u06BE\u0648\u0644\u0648'))\s+"
-    $q=$rawQ.ToLowerInvariant() -replace $verbPat,''
-    $q=$q -replace '^(?:the|an|a)\s+',''
-    $q=$q.Trim()
+    $rawCommand = ($rawQ.Trim() -replace '[.!?؟]+$', '')
+    if(
+      $rawCommand -match '^(?:(?:hey|hi|hello)\s+)?(?:jarvis[\s,:;-]+)?(?:(?:please|pls|kindly)\s+)?(?:open|launch|start|run)\s+(?:the\s+)?(?:app|application|desktop\s+app|program|software|window)$' -or
+      $rawCommand -match '^(?:app|application|desktop\s+app|program|software|window)$'
+    ){
+      Out @{
+        status='not_found'
+        verified=$false
+        query=$rawQ
+        actualState='No specific application name was provided'
+        message='Please specify which application you want me to open.'
+      }
+    }
+    $q = NormalizeAppQuery $rawQ
+    if([string]::IsNullOrWhiteSpace($q)){
+      Out @{
+        status='not_found'
+        verified=$false
+        query=$rawQ
+        actualState='No application name was provided'
+        message='Please specify which application you want me to open.'
+      }
+    }
 
     WinApi
 
@@ -347,17 +392,47 @@ public class NativeWindows {
       }
     }
 
+    if(-not $targetLaunch -and -not $matchedSpec -and -not [string]::IsNullOrWhiteSpace($q)){
+      # Resolve ordinary executable names (including apps installed outside the Start Menu).
+      $resolvedExe = FindExecutable @($q, ($q + '.exe'))
+      if($resolvedExe){
+        $targetLaunch = $resolvedExe
+        $targetName = [System.IO.Path]::GetFileNameWithoutExtension($resolvedExe)
+        $verifyProcs = @($targetName)
+        $verifyTitles = @($q)
+        if([string]::IsNullOrWhiteSpace($workspaceArg)){
+          $existingExe = FindRunningAppWindow $verifyProcs $verifyTitles
+          if($existingExe){
+            [NativeWindows]::ShowWindow($existingExe.MainWindowHandle, 9) | Out-Null
+            [NativeWindows]::SetForegroundWindow($existingExe.MainWindowHandle) | Out-Null
+            Out @{
+              status='already_running'
+              alreadyRunning=$true
+              verified=$true
+              app=$targetName
+              pid=$existingExe.Id
+              processName=$existingExe.ProcessName
+              windowTitle=$existingExe.MainWindowTitle
+              actualState="$targetName is already running. Brought it to the front ($($existingExe.MainWindowTitle))."
+              message="$targetName is already running. Bringing it forward."
+            }
+          }
+        }
+      }
+    }
+
     if(-not $targetLaunch){
       # Search Start Menu and UWP apps
       $apps=@(AppList)
       $ranked=@($apps | ForEach-Object {
         $label=[string]$_.name
         $lower=$label.ToLowerInvariant()
-        $score=if($lower -eq $q){0}
-               elseif($lower.StartsWith($q)){1}
-               elseif($lower.Contains($q)){2}
+        $normalizedLabel=NormalizeAppQuery $label
+        $score=if($normalizedLabel -eq $q -or $lower -eq $q){0}
+               elseif($normalizedLabel.StartsWith($q) -or $lower.StartsWith($q)){1}
+               elseif($normalizedLabel.Contains($q) -or $lower.Contains($q)){2}
                else{
-                 $dist=EditDistance $lower $q
+                 $dist=EditDistance $normalizedLabel $q
                  if($dist -le [Math]::Max(2, [Math]::Ceiling($q.Length * 0.3))){3 + $dist}else{100}
                }
         if($score -lt 100){@{name=$label;id=$_.id;type=$_.type;score=$score}}

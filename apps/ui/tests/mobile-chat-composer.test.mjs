@@ -18,6 +18,18 @@ test('mobile chat composer remains usable without hiding missing backend configu
   assert.match(hud, /enterKeyHint="send"/);
 });
 
+test('voice dictation is available from the message field and sends its transcript', async () => {
+  const hud = await readFile(hudUrl, 'utf8');
+  const page = await readFile(pageUrl, 'utf8');
+  assert.match(hud, /relative flex min-w-0 items-center/);
+  assert.match(hud, /pr-14/);
+  assert.match(hud, /onClick=\{onMic\}/);
+  assert.match(hud, /aria-label=\{recording \? 'Stop voice recording and send' : 'Record a voice message'\}/);
+  assert.match(hud, /aria-pressed=\{recording\}/);
+  assert.match(page, /if \(result\?\.text\) void send\(result\.text\)/);
+  assert.doesNotMatch(hud, /title="Push-to-Talk"/);
+});
+
 test('chat errors are visible beside the composer and wake-word listening is desktop-only', async () => {
   const hud = await readFile(hudUrl, 'utf8');
   const page = await readFile(pageUrl, 'utf8');

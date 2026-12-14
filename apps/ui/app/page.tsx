@@ -1190,7 +1190,11 @@ export default function Home() {
       });
 
       clearTimeout(networkTimeout);
-      if (!res.ok || !res.body) throw Error('Chat failed with HTTP ' + res.status);
+      if (!res.ok) {
+        const detail = (await res.text()).replace(/Bearer\s+\S+/gi, 'Bearer [REDACTED]').replace(/(api[_-]?key|token|secret|password)\s*[:=]\s*[^,\s]+/gi, '$1=[REDACTED]').slice(0, 600);
+        throw Error('Chat failed with HTTP ' + res.status + (detail ? ': ' + detail : ''));
+      }
+      if (!res.body) throw Error('Chat connection succeeded but the server returned no response stream.');
 
       const rd = res.body.getReader(),
         decoder = new TextDecoder();

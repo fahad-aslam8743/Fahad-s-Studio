@@ -532,18 +532,38 @@ export default function IronManHud({
               void onSend(message);
             }}
           >
-            <input
-              aria-label="Directive input"
-              className="input block min-h-11 w-full min-w-0 text-base font-mono placeholder:text-cyan-600"
-              value={input}
-              onChange={e => setInput(e.target.value)}
-              placeholder="Type a message for JARVIS..."
-              enterKeyHint="send"
-              inputMode="text"
-              autoCapitalize="sentences"
-              autoComplete="off"
-            />
-            <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] gap-2">
+            <div className="relative flex min-w-0 items-center">
+              <input
+                aria-label="Directive input"
+                className="input block min-h-11 w-full min-w-0 pr-14 text-base font-mono placeholder:text-cyan-600"
+                value={input}
+                onChange={e => setInput(e.target.value)}
+                placeholder="Type a message or tap the mic..."
+                enterKeyHint="send"
+                inputMode="text"
+                autoCapitalize="sentences"
+                autoComplete="off"
+              />
+              <button
+                className={`absolute right-1 top-1 z-10 inline-flex min-h-9 min-w-10 items-center justify-center rounded-md border px-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 disabled:cursor-not-allowed disabled:opacity-40 ${recording ? 'border-red-500/80 bg-red-950/80 text-red-200 animate-pulse' : 'border-cyan-700/80 bg-cyan-950/90 text-cyan-200 hover:bg-cyan-900'}`}
+                type="button"
+                onClick={onMic}
+                disabled={busy && !recording}
+                aria-label={recording ? 'Stop voice recording and send' : 'Record a voice message'}
+                aria-pressed={recording}
+                title={recording ? 'Stop recording and send transcript' : 'Record a voice message'}
+              >
+                {recording ? (
+                  <span aria-hidden="true" className="h-3.5 w-3.5 rounded-sm bg-current" />
+                ) : (
+                  <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <rect x="9" y="2.5" width="6" height="12" rx="3" />
+                    <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5M8.5 21.5h7" />
+                  </svg>
+                )}
+              </button>
+            </div>
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
               <button
                 className="btn min-h-11 min-w-0 touch-manipulation px-3 text-sm"
                 type="submit"
@@ -551,14 +571,6 @@ export default function IronManHud({
                 aria-label={busy ? 'JARVIS is responding' : 'Send message to JARVIS'}
               >
                 {busy ? 'Sending…' : 'Send'}
-              </button>
-              <button
-                className="btn min-h-11 min-w-[4.5rem] touch-manipulation px-3 text-xs"
-                type="button"
-                onClick={onMic}
-                title="Push-to-Talk"
-              >
-                {recording ? 'Stop' : 'Mic'}
               </button>
               <button
                 className="btn min-h-11 min-w-[4.5rem] touch-manipulation px-3 text-xs text-red-300 border-red-800"

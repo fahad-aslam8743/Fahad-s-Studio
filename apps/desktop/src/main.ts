@@ -28,6 +28,7 @@ let micEnabled = true;
 let currentVoiceStatus = 'Listening';
 let wakeEngine: ChildProcessWithoutNullStreams | null = null;
 let wakeEngineStarting = false;
+let wakeEngineReady = false;
 let wakeStopRequested = false;
 let wakePaused = false;
 let wakeThreshold = WAKE_DEFAULT_THRESHOLD;
@@ -794,7 +795,7 @@ app.whenReady().then(() => {
   const encryptionReady = () => safeStorage.isEncryptionAvailable() && (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text');
 
   // Dedicated local-only openWakeWord sidecar. No idle microphone audio is sent to a cloud API.
-  registerIpcHandler('wake:status', () => ({running: Boolean(wakeEngine && !wakeEngine.killed), starting: wakeEngineStarting}));
+  registerIpcHandler('wake:status', () => ({running: wakeEngineReady, starting: wakeEngineStarting || Boolean(wakeEngine && !wakeEngineReady) || Boolean(wakeRestartTimer)}));
 
   const sendWakeEvent = (message: Record<string, unknown>) => {
     BrowserWindow.getAllWindows().forEach(win => { if (!win.isDestroyed()) win.webContents.send('wake:event', message); });
@@ -815,20 +816,22 @@ app.whenReady().then(() => {
   const resolveWakePython = (): string | null => {
     const localRoot = path.join(process.env.LOCALAPPDATA || app.getPath('userData'), 'JARVIS', 'wake-engine');
     const venvPython = path.join(localRoot, '.venv', 'Scripts', 'python.exe');
-    if (existsSync(venvPython)) return venvPython;
-    if (process.env.JARVIS_WAKE_PYTHON) return process.env.JARVIS_WAKE_PYTHON;
-    const directCandidates = [corePython311, localPython311, corePython312, localPython312, corePython310, localPython310]
-      .filter(candidate => candidate && existsSync(candidate));
+    const directCandidates = [venvPython, process.env.JARVIS_WAKE_PYTHON, corePython311, localPython311, corePython312, localPython312, corePython310, localPython310, 'python']
+      .filter((candidate): candidate is string => Boolean(candidate && candidate.trim()));
+    const seen = new Set<string>();
     for (const candidate of directCandidates) {
-      const check = spawnSync(candidate, ['-c', 'import numpy, openwakeword, sounddevice'], {timeout: 3000, windowsHide: true});
+      if (seen.has(candidate.toLowerCase())) continue;
+      seen.add(candidate.toLowerCase());
+      if (candidate.toLowerCase() !== 'python' && !existsSync(candidate)) continue;
+      // A stale or partially-created venv must not block healthy Python installations.
+      const check = spawnSync(candidate, ['-c', 'import numpy, openwakeword, sounddevice'], {timeout: 5000, windowsHide: true});
       if (check.status === 0) return candidate;
     }
-    const pathCheck = spawnSync('python', ['-c', 'import numpy, openwakeword, sounddevice'], {timeout: 3000, windowsHide: true});
-    if (pathCheck.status === 0) return 'python';
     return null;
   };
   const spawnWakeEngine = () => {
     wakeEngineStarting = true;
+    wakeEngineReady = false;
     const bundledRoot = app.isPackaged ? path.join(process.resourcesPath, 'wake-engine') : path.resolve(__dirname, '../../../scripts/wake-engine');
     const python = resolveWakePython();
     if (!python) {
@@ -843,6 +846,14 @@ app.whenReady().then(() => {
       return;
     }
     const script = path.join(bundledRoot, 'openwakeword_service.py');
+    if (!existsSync(script)) {
+      wakeEngineStarting = false;
+      wakeEngineReady = false;
+      const message = `Wake engine script is missing from this installation: ${script}`;
+      void diagnosticLog('wake-engine', message);
+      sendWakeEvent({event: 'stopped', code: 3, fatal: true, reason: 'script_missing', message});
+      return;
+    }
     const startedAt = Date.now();
     const child = spawn(python, [script, '--model', 'hey_jarvis', '--threshold', String(wakeThreshold)], {
       windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], cwd: bundledRoot, env: {...process.env, PYTHONUNBUFFERED: '1'}
@@ -854,6 +865,7 @@ app.whenReady().then(() => {
       if (finished) return;
       finished = true;
       if (wakeEngine === child) wakeEngine = null;
+      wakeEngineReady = false;
       wakeEngineStarting = false;
       const decision = wakeRestartPolicy.onExit({code, intentional: wakeStopRequested, uptimeMs: Date.now() - startedAt});
       if (decision.action === 'restart') {
@@ -878,6 +890,7 @@ app.whenReady().then(() => {
           const message = JSON.parse(line);
           if (message.event === 'ready') {
             wakeEngineStarting = false;
+            wakeEngineReady = true;
             if (wakePaused) wakeWrite({command: 'pause'}); // a restart must not forget we are paused while JARVIS speaks
           }
           sendWakeEvent(message);
@@ -891,7 +904,7 @@ app.whenReady().then(() => {
 
   registerIpcHandler('wake:start', async (_event, options?: {threshold?: number}) => {
     if (wakeInstallPromise) return {success: true, starting: true};
-    if (wakeEngine && !wakeEngine.killed) return {success: true, running: true};
+    if (wakeEngine && !wakeEngine.killed) return {success: true, running: wakeEngineReady, starting: !wakeEngineReady};
     if (wakeEngineStarting || wakeRestartTimer) return {success: true, starting: true};
     wakeThreshold = clampWakeThreshold(options?.threshold);
     wakeStopRequested = false;
@@ -923,6 +936,7 @@ app.whenReady().then(() => {
   });
   registerIpcHandler('wake:stop', () => {
     wakeStopRequested = true;
+    wakeEngineReady = false;
     if (wakeRestartTimer) { clearTimeout(wakeRestartTimer); wakeRestartTimer = null; }
     if (wakeEngine && !wakeEngine.killed) {
       try { wakeEngine.stdin.write(JSON.stringify({command: 'stop'}) + '\n'); } catch {}
@@ -942,6 +956,7 @@ app.whenReady().then(() => {
       wakeStopRequested = true;
       if (wakeRestartTimer) { clearTimeout(wakeRestartTimer); wakeRestartTimer = null; }
       if (wakeEngine && !wakeEngine.killed) {
+        wakeEngineReady = false;
         try { wakeEngine.stdin.write(JSON.stringify({command: 'stop'}) + '\n'); } catch {}
         try { wakeEngine.kill(); } catch {}
         wakeEngine = null;
