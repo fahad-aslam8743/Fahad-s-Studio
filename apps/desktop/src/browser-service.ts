@@ -1000,7 +1000,7 @@ if ($p) { [WinBring]::ShowWindow($p.MainWindowHandle, 9) | Out-Null; [WinBring]:
     };
     const normalized = aliases[raw.toLowerCase()] || raw;
     const page = await this.getActiveOrBlankPage();
-    await page.keyboard.press(normalized);
+    await page.keyboard.press(normalized as Parameters<typeof page.keyboard.press>[0]);
     return {status: 'pressed', key: normalized, url: page.url(), title: await page.title().catch(() => '')};
   }
 
