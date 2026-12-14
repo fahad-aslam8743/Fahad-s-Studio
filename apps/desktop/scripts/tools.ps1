@@ -200,6 +200,15 @@ public class NativeWindows {
     $rawQ=([string]$a.name).Trim()
     $workspaceArg=if($a.workspace){([string]$a.workspace).Trim()}else{''}
     $q = NormalizeAppQuery $rawQ
+    if([string]::IsNullOrWhiteSpace($q)){
+      Out @{
+        status='not_found'
+        verified=$false
+        query=$rawQ
+        actualState='No application name was provided'
+        message='Please specify which application you want me to open.'
+      }
+    }
 
     WinApi
 
