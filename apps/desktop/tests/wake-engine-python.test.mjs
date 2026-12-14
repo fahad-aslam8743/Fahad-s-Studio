@@ -26,7 +26,7 @@ test('installer downloads the model files and self-tests before declaring succes
   const ps = await fs.readFile(path.join(dir, 'install-wake-engine.ps1'), 'utf8');
   const download = ps.indexOf('download_models()');
   const selfTest = ps.indexOf('--self-test');
-  const success = ps.indexOf('installed and verified');
+  const success = ps.indexOf('local wake model installed and self-tested');
   assert.ok(download > 0, 'installer must call openwakeword.utils.download_models()');
   assert.ok(selfTest > download, 'self-test must run after the download');
   assert.ok(success > selfTest, 'success message must come after the self-test');
@@ -40,8 +40,8 @@ test('installer downloads the model files and self-tests before declaring succes
 test('runtime opens an available microphone before declaring the wake engine ready', async () => {
   const fs = await import('node:fs/promises');
   const service = await fs.readFile(path.join(dir, 'openwakeword_service.py'), 'utf8');
-  assert.match(service, /def input_device_candidates\\(/);
-  assert.match(service, /sd\\.InputStream\\(\\s*device=device_index/s);
+  assert.match(service, /def input_device_candidates\(/);
+  assert.match(service, /sd\.InputStream\(\s*device=device_index/s);
   const streamOpen = service.indexOf('with sd.InputStream(');
   const ready = service.indexOf('"ready"', streamOpen);
   assert.ok(streamOpen >= 0 && ready > streamOpen, 'ready must only be emitted after entering the microphone stream');
