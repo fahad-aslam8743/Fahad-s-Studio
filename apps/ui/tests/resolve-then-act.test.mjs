@@ -482,7 +482,7 @@ test.describe('Universal computer operator: observe, act, approve, and resume', 
     assert.equal(paused.confirmationRequired.resume.history.length, 1);
     assert.equal(paused.confirmationRequired.resume.history[0].name, 'browser_page_state');
     assert.equal(proposals.length, 2);
-    assert.equal(plannerRequests[1].history[0].observation.visibleText, 'Search results are visible');
+    assert.equal(plannerRequests[1].history[0].result.visibleText, 'Search results are visible');
 
     const resumed = await runAgentLoop({
       ...ctx,
@@ -523,7 +523,7 @@ test.describe('Universal computer operator: observe, act, approve, and resume', 
 
     const result = await runAgentLoop(ctx);
     assert.equal(result.done, true);
-    assert.equal(plannerRequests[1].history[0].observation.screenshotAttached, true);
+    assert.equal(typeof plannerRequests[1].history[0].result.imageBase64, 'string');
     assert.equal(plannerRequests[1].history[0].result.imageBase64, 'aGVsbG8=');
   });
 });
