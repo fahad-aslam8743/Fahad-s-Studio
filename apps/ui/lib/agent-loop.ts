@@ -187,9 +187,10 @@ async function runPlannerLoop(
       plan = await Promise.race([planPromise, timeoutPromise]);
     } catch (error: any) {
       log(`[COMPUTER OPERATOR: PLANNER ERROR] ${String(error?.message || error).slice(0, 160)}`);
-      return history.length
-        ? {done: true, finalReply: `I completed ${history.length} verified computer action(s), but could not safely plan the next step. Say “continue” to resume the task.`, spokenReply: 'I completed some steps, but the next planning step failed. Say continue to resume.'}
-        : {done: false};
+      const reply = history.length
+        ? `I completed ${history.length} verified computer action(s), but the planner could not safely determine the next step. The completed changes remain in place.`
+        : 'I could not start the computer task because the planning service did not respond. No computer action was taken.';
+      return {done: true, finalReply: reply, spokenReply: cleanSpeech(reply)};
     } finally {
       if (timeout) clearTimeout(timeout);
     }
@@ -203,8 +204,9 @@ async function runPlannerLoop(
       return {done: true, finalReply: reply, spokenReply: cleanSpeech(reply), toolExecuted: history[history.length - 1]?.name, toolResult: history[history.length - 1]?.result};
     }
     if (plan?.action === 'none') {
-      if (!history.length) return {done: false};
-      const reply = 'I completed ' + history.length + ' verified computer action(s). I stopped because no further safe action was identified.';
+      const reply = history.length
+        ? 'I completed ' + history.length + ' verified computer action(s). I stopped because no further safe action was identified.'
+        : 'I could not identify a safe computer action for that request. Please be more specific about what you want me to do.';
       return {done: true, finalReply: reply, spokenReply: reply, toolExecuted: history[history.length - 1]?.name, toolResult: history[history.length - 1]?.result};
     }
     if (plan?.action !== 'tool' || typeof plan.name !== 'string' || !available.has(plan.name)) {
@@ -247,7 +249,7 @@ async function runPlannerLoop(
     log(`[COMPUTER OPERATOR: OBSERVED RESULT FROM ${plan.name.toUpperCase()}]`);
   }
 
-  const reply = `I completed ${history.length} verified computer action(s) and reached the ${maxActions}-action safety limit. Say “continue” and I will plan the remaining steps from the current screen.`;
+  const reply = `I completed ${history.length} verified computer action(s) and reached the ${maxActions}-action safety limit. The work completed so far remains in place. Give me the next instruction to continue from the current desktop state.`;
   return {done: true, finalReply: reply, spokenReply: reply, toolExecuted: history[history.length - 1]?.name, toolResult: history[history.length - 1]?.result};
 }
 
