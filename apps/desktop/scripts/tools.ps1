@@ -42,6 +42,7 @@ try {
       $q = $q -replace '^(?:please|pls|kindly|plz)\s+', ''
       $q = $q -replace '^(?:open|launch|start|run|khol\s+do|kholo|chalao|chalu\s+karo|$(U '\u06A9\u06BE\u0648\u0644\u0648')|$(U '\u06A9\u06BE\u0648\u0644\s+\u062F\u0648'))\s+', ''
       $q = $q -replace '^(?:the|an|a|my)\s+', ''
+      $q = $q -replace '\s+(?:khol(?:o|\s+do|\s+dein)?|chalao|chala\s+do|chalu\s+karo|open\s+karo|start\s+karo)$', ''
       $q = $q -replace '\s+(?:please|pls|kindly|for me|now|thanks?)$', ''
       $q = $q -replace '\s+(?:desktop\s+app|application|app|program|software|window|ko|کو|ایپ)$', ''
       $q = $q.Trim() -replace '^[\s,;:.!?،۔]+|[\s,;:.!?،۔]+$', ''
