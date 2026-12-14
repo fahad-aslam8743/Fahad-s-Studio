@@ -814,44 +814,9 @@ For generative video synthesis from prompts, JARVIS routes to the paid fal.ai en
     }
   }
 
-  if (resolved.kind === 'compound_steps' && _depth < 2) {
-    log(`[INTENT ROUTER: COMPOUND DIRECTIVE (${resolved.steps.length} steps)]`);
-    const replies: string[] = [];
-    const spoken: string[] = [];
-    let lastTool: string | undefined;
-    let lastResult: unknown;
-
-    for (const step of resolved.steps.slice(0, 4)) {
-      const sub = await runAgentLoop({
-        ...ctx,
-        message: step,
-        _depth: _depth + 1
-      });
-      if (sub.confirmationRequired) {
-        return {
-          done: false,
-          confirmationRequired: sub.confirmationRequired,
-          finalReply: [...replies, sub.finalReply].filter(Boolean).join(' '),
-          spokenReply: sub.spokenReply || sub.finalReply
-        };
-      }
-      if (sub.finalReply) replies.push(sub.finalReply);
-      if (sub.spokenReply) spoken.push(sub.spokenReply);
-      if (sub.toolExecuted) {
-        lastTool = sub.toolExecuted;
-        lastResult = sub.toolResult;
-      }
-    }
-
-    if (replies.length > 0) {
-      return {
-        done: true,
-        finalReply: replies.join(' '),
-        spokenReply: spoken.join(' ') || replies.join(' '),
-        toolExecuted: lastTool,
-        toolResult: lastResult
-      };
-    }
+  if (resolved.kind === 'compound_steps') {
+    log(`[UNIVERSAL COMPUTER OPERATOR: MULTI-STEP REQUEST (${resolved.steps.length} DETECTED PARTS)]`);
+    return runPlannerLoop(ctx, m, propose, []);
   }
 
   if (resolved.kind === 'whatsapp_find_chat') {
