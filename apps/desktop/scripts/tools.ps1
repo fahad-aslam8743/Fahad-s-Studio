@@ -48,7 +48,9 @@ try {
       $q = $q.Trim() -replace '^[\s,;:.!?،۔]+|[\s,;:.!?،۔]+$', ''
       if ($q -eq $before) { break }
     }
-    return (($q -replace '\s+', ' ').Trim().ToLowerInvariant())
+    $q = (($q -replace '\s+', ' ').Trim().ToLowerInvariant())
+    if ($q -match '^(?:app|application|desktop app|program|software|window)$') { return '' }
+    return $q
   }
 
   function U([string]$esc) {
