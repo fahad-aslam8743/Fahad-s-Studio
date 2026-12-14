@@ -1045,6 +1045,16 @@ public static class JarvisInputNative {
      $usedValuePattern=$false
 
      if($focused){
+       $focusedInfo=$null
+       try{
+         $current=$focused.Current
+         $focusedInfo=(@([string]$current.Name,[string]$current.AutomationId,[string]$current.ClassName,[string]$current.AccessKey,[string]$current.HelpText) -join ' ')
+         if($current.IsPassword -or $focusedInfo -match '(?i)password|passwd|one.?time|otp|verification.?code|security.?code|recovery.?code|credit.?card|card.?number|cc.?number|cvv|cvc|pin.?code'){
+           throw 'JARVIS will not type into a password, one-time-code, recovery-code, payment-card, or PIN field. Enter that information yourself.'
+         }
+       }catch{
+         if($_.Exception.Message -like 'JARVIS will not type*'){throw}
+       }
        $valPattern=$null
        if($focused.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$valPattern)){
          if(-not $valPattern.Current.IsReadOnly){
