@@ -1845,7 +1845,7 @@ For generative video synthesis from prompts, JARVIS routes to the paid fal.ai en
 
   // ── Universal multi-action computer operator ──
   // A bounded loop plans one tool call, observes its real output, then plans the next action.
-  if (/[?؟]\\s*$/u.test(rawMessage) && !/(?:screenshot|tab|window|app|file|folder|email|gmail|whatsapp|youtube|cpu|battery|disk|volume|brightness|browser|website|screen|click|type|mouse|keyboard|login|sign in|search|submit|send|download|upload|یوٹیوب|واٹس\\s*ایپ|جی\\s*میل)/iu.test(rawMessage)) {
+  if (/[?؟]\s*$/u.test(rawMessage) && !/(?:screenshot|tab|window|app|file|folder|email|gmail|whatsapp|youtube|cpu|battery|disk|volume|brightness|browser|website|screen|click|type|mouse|keyboard|login|sign in|search|submit|send|download|upload|یوٹیوب|واٹس\s*ایپ|جی\s*میل)/iu.test(rawMessage)) {
     return {done: false};
   }
   return runPlannerLoop(ctx, m, propose, []);
