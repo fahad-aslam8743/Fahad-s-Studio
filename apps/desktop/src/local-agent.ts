@@ -42,6 +42,7 @@ const effectiveRisk = (name: Name) => {
 const consequentialBrowserAction = /\\b(send|submit|post|publish|share|buy|purchase|checkout|pay|payment|place order|confirm order|delete|remove|disconnect|revoke|transfer|withdraw|sign out|log out|logout|cancel subscription|book now|apply now|upload)\\b/i;
 function needsActionConfirmation(name: Name, args: any): boolean {
   if (name === 'browser_click') return consequentialBrowserAction.test(String(args?.target || ''));
+  if (name === 'ui_click_button') return consequentialBrowserAction.test(String(args?.name || ''));
   if (name === 'computer_mouse') return ['click', 'double_click', 'right_click'].includes(String(args?.action || ''));
   if (name === 'computer_keyboard') {
     const key = String(args?.key || '').toLowerCase();
