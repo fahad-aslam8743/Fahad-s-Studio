@@ -17,7 +17,7 @@ function findPython() {
 test('wake engine trigger logic (Python unit tests: 2-frame rule, threshold floor, cooldown)', t => {
   const py = findPython();
   if (!py) { t.skip('Python not installed on this machine'); return; }
-  const r = spawnSync(py[0], [...py.slice(1), '-m', 'unittest', 'test_wake_gate'], {cwd: dir, encoding: 'utf8'});
+  const r = spawnSync(py[0], [...py.slice(1), '-m', 'unittest', 'discover', '-s', '.', '-p', 'test_*.py'], {cwd: dir, encoding: 'utf8'});
   assert.equal(r.status, 0, r.stdout + r.stderr);
 });
 
@@ -34,4 +34,17 @@ test('installer downloads the model files and self-tests before declaring succes
   assert.match(ps, /\$ErrorActionPreference\s*=\s*'Continue'/, 'installer must not terminate on native py launcher stderr warnings');
   assert.match(ps, /py\s+install\s+3\.11/, 'installer must attempt py install 3.11 for Python 3.15 install manager');
   assert.match(ps, /pythoncore-3\.11-64/, 'installer must discover pythoncore-3.11-64 path');
+});
+
+
+test('runtime opens an available microphone before declaring the wake engine ready', async () => {
+  const fs = await import('node:fs/promises');
+  const service = await fs.readFile(path.join(dir, 'openwakeword_service.py'), 'utf8');
+  assert.match(service, /def input_device_candidates\\(/);
+  assert.match(service, /sd\\.InputStream\\(\\s*device=device_index/s);
+  const streamOpen = service.indexOf('with sd.InputStream(');
+  const ready = service.indexOf('"ready"', streamOpen);
+  assert.ok(streamOpen >= 0 && ready > streamOpen, 'ready must only be emitted after entering the microphone stream');
+  assert.match(service, /MICROPHONE_OPEN_FAILED/);
+  assert.match(service, /MICROPHONE_NO_DEVICE/);
 });
