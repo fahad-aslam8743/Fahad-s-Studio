@@ -267,7 +267,7 @@ export async function runNative(name: Name, input: unknown): Promise<unknown> {
 
     proc.stdout.on('data', b => {
       stdout += b.toString();
-      if (stdout.length > 500000) proc.kill();
+      if (stdout.length > 1_200_000) proc.kill();
     });
 
     proc.stderr.on('data', b => {
