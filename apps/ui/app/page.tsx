@@ -1641,6 +1641,12 @@ export default function Home() {
             content: 'Action declined. I stopped the computer task.',
             time: new Date().toLocaleTimeString()
           }]);
+        } else if (decision?.status === 'completed') {
+          setMessages(prev => [...prev, {
+            role: 'assistant',
+            content: `Approved action completed: ${pending.tool.replace(/_/g, ' ')}.`,
+            time: new Date().toLocaleTimeString()
+          }]);
         }
       }
       setError('');
