@@ -960,7 +960,7 @@ if ($p) { [WinBring]::ShowWindow($p.MainWindowHandle, 9) | Out-Null; [WinBring]:
       const input = el as HTMLInputElement;
       const type = (input.type || '').toLowerCase();
       const sensitive = type === 'password' || type === 'file' ||
-        /password|passwd|one.time|otp|verification.code|security.code|credit.card|card.number|cc-number|cc-exp|cc-csc|cc-name|cvv|cvc|iban|routing.number/i.test(
+        /password|passwd|one.time|otp|verification.code|security.code|recovery.code|secret|access.token|api.key|social.security|ssn|tax.id|national.id|passport|credit.card|card.number|cc-number|cc-exp|cc-csc|cc-name|cvv|cvc|iban|routing.number/i.test(
           [el.getAttribute('autocomplete'), el.getAttribute('name'), el.getAttribute('id'), matches[0].label].join(' ')
         );
       if (sensitive) return {status: 'blocked', reason: 'For account security, JARVIS will not enter passwords, one-time codes, payment details, or file paths into a webpage. Enter those yourself.'};
