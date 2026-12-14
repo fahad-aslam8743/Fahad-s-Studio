@@ -1814,6 +1814,14 @@ For generative video synthesis from prompts, JARVIS routes to the paid fal.ai en
     const btn = clickMatch[1].trim();
     log(`[UI AUTOMATION: CLICKING BUTTON "${btn}"]`);
     const result = await propose('ui_click_button', {name: btn});
+    if (result?.status === 'confirmation_required') {
+      return {
+        done: false,
+        confirmationRequired: {id: result.id, tool: result.tool || 'ui_click_button', args: result.args || {name: btn}},
+        finalReply: `I need your approval before clicking "${btn}".`,
+        spokenReply: `Please approve clicking ${btn}.`
+      };
+    }
     return {
       done: true,
       finalReply: result.actualState || `Clicked "${btn}".`,
