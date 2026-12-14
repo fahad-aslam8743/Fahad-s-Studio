@@ -236,7 +236,14 @@ async function runPlannerLoop(
       };
     }
 
-    history.push({name: plan.name, args: plan.args || {}, result});
+    // Never include arbitrary user-entered text in subsequent planner history or model requests.
+    const rawArgs = plan.args && typeof plan.args === 'object' ? plan.args as Record<string, unknown> : {};
+    const safeArgs = plan.name === 'browser_fill'
+      ? {...rawArgs, value: '[REDACTED]'}
+      : plan.name === 'ui_type_text'
+        ? {...rawArgs, text: '[REDACTED]'}
+        : rawArgs;
+    history.push({name: plan.name, args: safeArgs, result});
     log(`[COMPUTER OPERATOR: OBSERVED RESULT FROM ${plan.name.toUpperCase()}]`);
   }
 
