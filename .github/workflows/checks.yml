@@ -38,9 +38,11 @@ jobs:
       - name: Native PowerShell syntax check
         shell: pwsh
         run: |
-          $tokens=$null; $errors=$null
-          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path apps/desktop/scripts/tools.ps1),[ref]$tokens,[ref]$errors) | Out-Null
-          if ($errors.Count -gt 0) { throw ($errors | Out-String) }
+          foreach ($script in @('apps/desktop/scripts/tools.ps1','apps/desktop/scripts/computer-input.ps1')) {
+            $tokens=$null; $errors=$null
+            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $script),[ref]$tokens,[ref]$errors) | Out-Null
+            if ($errors.Count -gt 0) { throw ("PowerShell parser errors in " + $script + ": " + ($errors | Out-String)) }
+          }
       - run: pnpm --filter @jarvis/desktop dist:win
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
