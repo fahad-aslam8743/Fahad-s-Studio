@@ -183,6 +183,66 @@ export const toolInputSchemas = {
     ],
     "additionalProperties": false
   },
+  "browser_page_state": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+  },
+  "browser_click": {
+    "type": "object",
+    "properties": {"target": {"type": "string"}},
+    "required": ["target"],
+    "additionalProperties": false
+  },
+  "browser_fill": {
+    "type": "object",
+    "properties": {"field": {"type": "string"}, "value": {"type": "string"}},
+    "required": ["field", "value"],
+    "additionalProperties": false
+  },
+  "browser_press": {
+    "type": "object",
+    "properties": {"key": {"type": "string"}},
+    "required": ["key"],
+    "additionalProperties": false
+  },
+  "browser_scroll": {
+    "type": "object",
+    "properties": {
+      "direction": {"type": "string", "enum": ["up", "down", "left", "right"]},
+      "amount": {"type": "number"}
+    },
+    "required": ["direction"],
+    "additionalProperties": false
+  },
+  "computer_screen": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+  },
+  "computer_mouse": {
+    "type": "object",
+    "properties": {
+      "action": {"type": "string", "enum": ["move", "click", "double_click", "right_click", "scroll"]},
+      "x": {"type": "number"},
+      "y": {"type": "number"},
+      "direction": {"type": "string", "enum": ["up", "down"]},
+      "amount": {"type": "number"}
+    },
+    "required": ["action"],
+    "additionalProperties": false
+  },
+  "computer_keyboard": {
+    "type": "object",
+    "properties": {
+      "action": {"type": "string", "enum": ["press", "hotkey"]},
+      "key": {"type": "string"}
+    },
+    "required": ["action", "key"],
+    "additionalProperties": false
+  },
   "browser_nav": {
     "type": "object",
     "properties": {
