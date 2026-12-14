@@ -43,6 +43,7 @@ const consequentialBrowserAction = /\\b(send|submit|post|publish|share|buy|purch
 function needsActionConfirmation(name: Name, args: any): boolean {
   if (name === 'browser_click') return consequentialBrowserAction.test(String(args?.target || ''));
   if (name === 'ui_click_button') return consequentialBrowserAction.test(String(args?.name || ''));
+  if (name === 'browser_press') return ['enter', 'return'].includes(String(args?.key || '').toLowerCase());
   if (name === 'computer_mouse') return ['click', 'double_click', 'right_click'].includes(String(args?.action || ''));
   if (name === 'computer_keyboard') {
     const key = String(args?.key || '').toLowerCase();
