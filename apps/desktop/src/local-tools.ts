@@ -50,8 +50,8 @@ export const specs = {
   computer_screen: z.object({}),
   computer_mouse: z.object({
     action: z.enum(['move', 'click', 'double_click', 'right_click', 'scroll']),
-    x: z.number().int().min(-10000).max(10000).default(0),
-    y: z.number().int().min(-10000).max(10000).default(0),
+    x: z.number().int().min(-10000).max(10000).optional(),
+    y: z.number().int().min(-10000).max(10000).optional(),
     direction: z.enum(['up', 'down']).optional(),
     amount: z.number().int().min(100).max(1800).optional()
   }),
