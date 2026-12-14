@@ -929,9 +929,14 @@ public static class JarvisInputNative {
 }
 '@ -ErrorAction SilentlyContinue
      $action=[string]$a.action
-     $x=[int]$a.x
-     $y=[int]$a.y
-     if(-not [JarvisInputNative]::SetCursorPos($x,$y)){throw "Could not move pointer to ($x,$y)"}
+     $x=if($null -ne $a.x){[int]$a.x}else{$null}
+     $y=if($null -ne $a.y){[int]$a.y}else{$null}
+     if($action -ne 'scroll'){
+       if($null -eq $x -or $null -eq $y){throw 'Mouse move and click actions require both x and y screen coordinates'}
+       if(-not [JarvisInputNative]::SetCursorPos($x,$y)){throw "Could not move pointer to ($x,$y)"}
+     } elseif(($null -ne $x) -and ($null -ne $y)){
+       if(-not [JarvisInputNative]::SetCursorPos($x,$y)){throw "Could not move pointer to ($x,$y)"}
+     }
      switch($action){
        'move' {
          Out @{ok=$true;action='move';x=$x;y=$y;actualState="Moved mouse pointer to ($x,$y)"}
