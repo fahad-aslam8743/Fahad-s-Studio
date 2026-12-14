@@ -232,6 +232,10 @@ export const toolInputSchemas = {
       "amount": {"type": "number"}
     },
     "required": ["action"],
+    "anyOf": [
+      {"properties": {"action": {"const": "scroll"}}},
+      {"required": ["x", "y"]}
+    ],
     "additionalProperties": false
   },
   "computer_keyboard": {
