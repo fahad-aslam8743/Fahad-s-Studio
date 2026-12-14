@@ -54,6 +54,10 @@ export const specs = {
     y: z.number().int().min(-10000).max(10000).optional(),
     direction: z.enum(['up', 'down']).optional(),
     amount: z.number().int().min(100).max(1800).optional()
+  }).superRefine((value, ctx) => {
+    if (value.action !== 'scroll' && (value.x === undefined || value.y === undefined)) {
+      ctx.addIssue({code: z.ZodIssueCode.custom, message: 'Mouse movement and clicks require both x and y screen coordinates.'});
+    }
   }),
   computer_keyboard: z.object({action: z.enum(['press', 'hotkey']), key: z.string().min(1).max(32)}),
   browser_nav: z.object({action: z.enum(['back', 'forward', 'reload', 'new_tab', 'close_tab']), url: z.string().optional()}),
