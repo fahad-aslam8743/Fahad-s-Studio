@@ -39,7 +39,15 @@ function createMockContext(message, overrides = {}) {
       {name: 'youtube_music_play', risk: 'SAFE', description: 'Play YouTube Music'},
       {name: 'youtube_play', risk: 'SAFE', description: 'Play YouTube'},
       {name: 'browser_search', risk: 'SAFE', description: 'Search browser'},
-      {name: 'browser_open', risk: 'SAFE', description: 'Open browser'}
+      {name: 'browser_open', risk: 'SAFE', description: 'Open browser'},
+      {name: 'browser_page_state', risk: 'SAFE', description: 'Inspect webpage controls and content'},
+      {name: 'browser_click', risk: 'SAFE', description: 'Click a named webpage control'},
+      {name: 'browser_fill', risk: 'SAFE', description: 'Fill a webpage field'},
+      {name: 'browser_press', risk: 'SAFE', description: 'Press a browser key'},
+      {name: 'browser_scroll', risk: 'SAFE', description: 'Scroll a webpage'},
+      {name: 'computer_screen', risk: 'CONFIRM', description: 'Capture desktop screenshot'},
+      {name: 'computer_mouse', risk: 'SAFE', description: 'Use desktop pointer'},
+      {name: 'computer_keyboard', risk: 'SAFE', description: 'Use desktop keyboard'}
     ],
     propose,
     requestBackend,
@@ -425,5 +433,97 @@ test.describe('P3 UI Automation & YouTube Music', () => {
     assert.equal(res.toolExecuted, 'youtube_music_play');
     assert.deepEqual(proposals[0], {name: 'youtube_music_play', args: {query: 'Hans Zimmer Time'}});
     assert.ok(res.finalReply.includes('Now streaming "Time - Hans Zimmer" on YouTube Music.'));
+  });
+});
+
+
+test.describe('Universal computer operator: observe, act, approve, and resume', () => {
+  test('plans multiple actions using observations and resumes after a sensitive click is approved', async () => {
+    const proposals = [];
+    const plannerRequests = [];
+    let plannerTurn = 0;
+    const ctx = createMockContext('Use the current browser to research the requested topic and finish the task', {
+      propose: async (name, args) => {
+        proposals.push({name, args});
+        if (name === 'browser_page_state') {
+          return {
+            status: 'observed',
+            title: 'Research page',
+            url: 'https://example.com',
+            visibleText: 'Search results are visible',
+            controls: [{label: 'Search'}, {label: 'Send'}]
+          };
+        }
+        if (name === 'browser_click') {
+          return {
+            status: 'confirmation_required',
+            id: 'confirm-send-001',
+            tool: 'browser_click',
+            args
+          };
+        }
+        return {status: 'ok', actualState: 'Completed'};
+      },
+      requestBackend: async (route, init) => {
+        assert.equal(route, '/tools/plan');
+        const body = JSON.parse(init.body);
+        plannerRequests.push(body);
+        plannerTurn += 1;
+        if (plannerTurn === 1) return {action: 'tool', name: 'browser_page_state', args: {}};
+        if (plannerTurn === 2) return {action: 'tool', name: 'browser_click', args: {target: 'Send'}};
+        return {action: 'done', reply: 'The requested browser task is complete.'};
+      }
+    });
+
+    const paused = await runAgentLoop(ctx);
+    assert.equal(paused.done, false);
+    assert.equal(paused.confirmationRequired.id, 'confirm-send-001');
+    assert.equal(paused.confirmationRequired.resume.message, ctx.message);
+    assert.equal(paused.confirmationRequired.resume.history.length, 1);
+    assert.equal(paused.confirmationRequired.resume.history[0].name, 'browser_page_state');
+    assert.equal(proposals.length, 2);
+    assert.equal(plannerRequests[1].history[0].observation.visibleText, 'Search results are visible');
+
+    const resumed = await runAgentLoop({
+      ...ctx,
+      _history: [
+        ...paused.confirmationRequired.resume.history,
+        {name: 'browser_click', args: {target: 'Send'}, result: {status: 'clicked', label: 'Send'}}
+      ]
+    });
+    assert.equal(resumed.done, true);
+    assert.equal(resumed.finalReply, 'The requested browser task is complete.');
+    assert.equal(plannerRequests[2].history.length, 2);
+    assert.equal(plannerRequests[2].history[1].result.status, 'clicked');
+  });
+
+  test('passes the latest compressed desktop screenshot to the next planner step', async () => {
+    const plannerRequests = [];
+    let plannerTurn = 0;
+    const ctx = createMockContext('Inspect the desktop and report the active application', {
+      propose: async name => {
+        assert.equal(name, 'computer_screen');
+        return {
+          status: 'captured',
+          mimeType: 'image/jpeg',
+          imageBase64: 'aGVsbG8=',
+          screen: {left: 0, top: 0, width: 1920, height: 1080, imageWidth: 1280, imageHeight: 720},
+          activeWindowTitle: 'Notepad'
+        };
+      },
+      requestBackend: async (_route, init) => {
+        const body = JSON.parse(init.body);
+        plannerRequests.push(body);
+        plannerTurn += 1;
+        return plannerTurn === 1
+          ? {action: 'tool', name: 'computer_screen', args: {}}
+          : {action: 'done', reply: 'The active application is Notepad.'};
+      }
+    });
+
+    const result = await runAgentLoop(ctx);
+    assert.equal(result.done, true);
+    assert.equal(plannerRequests[1].history[0].observation.screenshotAttached, true);
+    assert.equal(plannerRequests[1].history[0].result.imageBase64, 'aGVsbG8=');
   });
 });
