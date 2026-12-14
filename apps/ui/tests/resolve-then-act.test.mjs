@@ -442,7 +442,7 @@ test.describe('Universal computer operator: observe, act, approve, and resume', 
     const proposals = [];
     const plannerRequests = [];
     let plannerTurn = 0;
-    const ctx = createMockContext('Use the current browser to research the requested topic and finish the task', {
+    const {ctx} = createMockContext('Use the current browser to research the requested topic and finish the task', {
       propose: async (name, args) => {
         proposals.push({name, args});
         if (name === 'browser_page_state') {
@@ -500,7 +500,7 @@ test.describe('Universal computer operator: observe, act, approve, and resume', 
   test('passes the latest compressed desktop screenshot to the next planner step', async () => {
     const plannerRequests = [];
     let plannerTurn = 0;
-    const ctx = createMockContext('Inspect the desktop and report the active application', {
+    const {ctx} = createMockContext('Inspect the desktop and report the active application', {
       propose: async name => {
         assert.equal(name, 'computer_screen');
         return {
