@@ -795,7 +795,7 @@ app.whenReady().then(() => {
   const encryptionReady = () => safeStorage.isEncryptionAvailable() && (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text');
 
   // Dedicated local-only openWakeWord sidecar. No idle microphone audio is sent to a cloud API.
-  registerIpcHandler('wake:status', () => ({running: wakeEngineReady, starting: wakeEngineStarting || Boolean(wakeEngine && !wakeEngineReady)}));
+  registerIpcHandler('wake:status', () => ({running: wakeEngineReady, starting: wakeEngineStarting || Boolean(wakeEngine && !wakeEngineReady) || Boolean(wakeRestartTimer)}));
 
   const sendWakeEvent = (message: Record<string, unknown>) => {
     BrowserWindow.getAllWindows().forEach(win => { if (!win.isDestroyed()) win.webContents.send('wake:event', message); });
