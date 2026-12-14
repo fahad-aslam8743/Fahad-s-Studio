@@ -4,7 +4,7 @@ try {
   $name=[string]$request.name
   $a=$request.args
   . (Join-Path $PSScriptRoot 'computer-input.ps1')
-  function Out($x){$x | ConvertTo-Json -Depth 8 -Compress;exit 0}($x){$x | ConvertTo-Json -Depth 8 -Compress;exit 0}
+  function Out($x){$x | ConvertTo-Json -Depth 8 -Compress;exit 0}
 
   function AppList {
     $apps = [System.Collections.Generic.List[psobject]]::new()
