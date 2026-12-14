@@ -4,6 +4,12 @@ import {resolveIntent, normalizeWebsiteTarget, normalizeDesktopAppName, stripCon
 // Interprets user requests, executes registered desktop and browser tools,
 // observes real output, and provides clean human speech and Hollywood diagnostic logs.
 
+export interface PlannerHistoryItem {
+  name: string;
+  args: unknown;
+  result: unknown;
+}
+
 export interface AgentStepResult {
   done: boolean;
   finalReply?: string;
@@ -15,6 +21,7 @@ export interface AgentStepResult {
     id: string;
     tool: string;
     args: unknown;
+    resume?: {message: string; history: PlannerHistoryItem[]};
   };
 }
 
@@ -26,6 +33,7 @@ export interface AgentContext {
   onDiagnostic?: (logLine: string) => void;
   onToolStart?: (toolName: string) => void;
   _depth?: number;
+  _history?: PlannerHistoryItem[];
 }
 
 export function cleanSpeech(text: string): string {
@@ -153,6 +161,89 @@ function formatHumanPlanResult(toolName: string, args: any, result: any): string
   return `Directive completed.`;
 }
 
+async function runPlannerLoop(
+  ctx: AgentContext,
+  taskMessage: string,
+  propose: (name: string, args: unknown) => Promise<any>,
+  initialHistory: PlannerHistoryItem[] = []
+): Promise<AgentStepResult> {
+  const history = [...initialHistory];
+  const maxActions = 8;
+  const log = (line: string) => ctx.onDiagnostic?.(line);
+  const available = new Set(ctx.tools.map(tool => tool.name));
+
+  for (let step = history.length; step < maxActions; step++) {
+    log(`[COMPUTER OPERATOR: PLANNING NEXT ACTION ${step + 1}/${maxActions}]`);
+    let plan: any;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const planPromise = ctx.requestBackend('/tools/plan', {
+        method: 'POST',
+        body: JSON.stringify({message: taskMessage, tools: ctx.tools, history: history.slice(-8)})
+      });
+      const timeoutPromise = new Promise((_, reject) => {
+        timeout = setTimeout(() => reject(new Error('Computer operator planner timed out')), 22000);
+      });
+      plan = await Promise.race([planPromise, timeoutPromise]);
+    } catch (error: any) {
+      log(`[COMPUTER OPERATOR: PLANNER ERROR] ${String(error?.message || error).slice(0, 160)}`);
+      return history.length
+        ? {done: true, finalReply: `I completed ${history.length} verified computer action(s), but could not safely plan the next step. Say “continue” to resume the task.`, spokenReply: 'I completed some steps, but the next planning step failed. Say continue to resume.'}
+        : {done: false};
+    } finally {
+      if (timeout) clearTimeout(timeout);
+    }
+
+    if (plan?.action === 'clarify') {
+      return {done: true, finalReply: String(plan.question || 'Please clarify the next step.'), spokenReply: cleanSpeech(String(plan.question || 'Please clarify the next step.'))};
+    }
+    if (plan?.action === 'done') {
+      const reply = String(plan.reply || 'The requested task has reached its stopping point.').slice(0, 1200);
+      log('[COMPUTER OPERATOR: TASK COMPLETE / STOPPED]');
+      return {done: true, finalReply: reply, spokenReply: cleanSpeech(reply), toolExecuted: history[history.length - 1]?.name, toolResult: history[history.length - 1]?.result};
+    }
+    if (plan?.action === 'none') {
+      if (!history.length) return {done: false};
+      const reply = 'I completed ' + history.length + ' verified computer action(s). I stopped because no further safe action was identified.';
+      return {done: true, finalReply: reply, spokenReply: reply, toolExecuted: history[history.length - 1]?.name, toolResult: history[history.length - 1]?.result};
+    }
+    if (plan?.action !== 'tool' || typeof plan.name !== 'string' || !available.has(plan.name)) {
+      const reply = 'I could not validate the next computer action, so I stopped without guessing.';
+      return {done: true, finalReply: reply, spokenReply: reply};
+    }
+
+    log(`[COMPUTER OPERATOR: EXECUTING ${plan.name.toUpperCase()}]`);
+    let result: any;
+    try {
+      ctx.onToolStart?.(plan.name);
+      result = await propose(plan.name, plan.args || {});
+    } catch (error: any) {
+      result = {status: 'error', message: String(error?.message || error).slice(0, 600)};
+    }
+
+    if (result?.status === 'confirmation_required') {
+      log(`[COMPUTER OPERATOR: WAITING FOR APPROVAL — ${plan.name}]`);
+      return {
+        done: false,
+        confirmationRequired: {
+          id: result.id,
+          tool: result.tool || plan.name,
+          args: result.args ?? plan.args,
+          resume: {message: taskMessage, history}
+        },
+        finalReply: `I need your approval before I ${plan.name.replace(/_/g, ' ')}. Approve it and I will continue the task.`,
+        spokenReply: `Please approve this action, then I will continue.`
+      };
+    }
+
+    history.push({name: plan.name, args: plan.args || {}, result});
+    log(`[COMPUTER OPERATOR: OBSERVED RESULT FROM ${plan.name.toUpperCase()}]`);
+  }
+
+  const reply = `I completed ${history.length} verified computer action(s) and reached the ${maxActions}-action safety limit. Say “continue” and I will plan the remaining steps from the current screen.`;
+  return {done: true, finalReply: reply, spokenReply: reply, toolExecuted: history[history.length - 1]?.name, toolResult: history[history.length - 1]?.result};
+}
+
 export async function runAgentLoop(ctx: AgentContext): Promise<AgentStepResult> {
   const {message, propose: rawPropose, requestBackend, tools, onDiagnostic, _depth = 0} = ctx;
   const rawMessage = message.trim();
@@ -172,6 +263,9 @@ export async function runAgentLoop(ctx: AgentContext): Promise<AgentStepResult> 
     }
     return res;
   };
+
+  // Approved actions resume directly in the planner, without replaying initial intent shortcuts.
+  if (ctx._history) return runPlannerLoop(ctx, m, propose, ctx._history);
 
   log(`[NEURAL CORE: PARSING DIRECTIVE] "${m.slice(0, 60)}"`);
 
@@ -1749,50 +1843,10 @@ For generative video synthesis from prompts, JARVIS routes to the paid fal.ai en
     };
   }
 
-  // ── Q. Bounded Multi-Step Backend Tool Planner (for Complex Compound Directives) ──
-  // Skip slow backend planner if utterance is clearly conversational/a question with no desktop/tool target
-  if (/[?؟]\s*$/u.test(rawMessage) && !/(?:screenshot|tab|window|app|file|folder|email|gmail|whatsapp|youtube|cpu|battery|disk|volume|brightness|یوٹیوب|واٹس\s*ایپ|جی\s*میل)/iu.test(rawMessage)) {
+  // ── Universal multi-action computer operator ──
+  // A bounded loop plans one tool call, observes its real output, then plans the next action.
+  if (/[?؟]\\s*$/u.test(rawMessage) && !/(?:screenshot|tab|window|app|file|folder|email|gmail|whatsapp|youtube|cpu|battery|disk|volume|brightness|browser|website|screen|click|type|mouse|keyboard|login|sign in|search|submit|send|download|upload|یوٹیوب|واٹس\\s*ایپ|جی\\s*میل)/iu.test(rawMessage)) {
     return {done: false};
   }
-  try {
-    log(`[PLANNER: GENERATING EXECUTION PATH VIA BACKEND]`);
-    const planPromise = requestBackend('/tools/plan', {
-      method: 'POST',
-      body: JSON.stringify({message: m, tools})
-    });
-    const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('Tool planner timeout')), 4500));
-    const plan: any = await Promise.race([planPromise, timeoutPromise]);
-
-    if (plan.action === 'clarify') {
-      log(`[PLANNER: REQUESTING CLARIFICATION]`);
-      return {done: true, finalReply: plan.question, spokenReply: cleanSpeech(plan.question)};
-    }
-
-    if (plan.action === 'tool') {
-      log(`[EXECUTION: INVOKING ${plan.name.toUpperCase()}]`);
-      const result = await propose(plan.name, plan.args);
-      if (result.status === 'confirmation_required') {
-        return {
-          done: false,
-          confirmationRequired: {id: result.id, tool: result.tool, args: result.args},
-          finalReply: `Confirmation required for ${result.tool}.`,
-          spokenReply: `Please confirm ${result.tool.replace(/_/g, ' ')}.`
-        };
-      }
-
-      const humanText = formatHumanPlanResult(plan.name, plan.args, result);
-      log(`[PLANNER: DIRECTIVE EXECUTED SUCCESSFULLY]`);
-      return {
-        done: true,
-        finalReply: humanText,
-        spokenReply: humanText,
-        toolExecuted: plan.name,
-        toolResult: result
-      };
-    }
-  } catch (err) {
-    console.warn('[Multi-step agent loop fallback to chat]', err);
-  }
-
-  return {done: false};
+  return runPlannerLoop(ctx, m, propose, []);
 }
