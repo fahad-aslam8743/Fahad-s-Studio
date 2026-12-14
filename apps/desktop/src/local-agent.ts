@@ -39,7 +39,7 @@ const effectiveRisk = (name: Name) => {
   return base === 'CONFIRM' && selected === 'SAFE' ? 'CONFIRM' : base === 'BLOCKED' ? 'BLOCKED' : selected;
 };
 
-const consequentialBrowserAction = /\\b(send|submit|post|publish|share|buy|purchase|checkout|pay|payment|place order|confirm order|delete|remove|disconnect|revoke|transfer|withdraw|sign out|log out|logout|cancel subscription|book now|apply now|upload)\\b/i;
+const consequentialBrowserAction = /\\b(send|submit|post|publish|share|buy|purchase|checkout|pay|payment|place order|confirm order|delete|remove|disconnect|revoke|transfer|withdraw|sign out|log out|logout|cancel subscription|book now|apply now|upload|download|save|update|apply|create|invite|accept|decline|install|enable|disable|subscribe|unsubscribe|reset|close account|delete account|change password)\\b/i;
 function needsActionConfirmation(name: Name, args: any): boolean {
   if (name === 'browser_click') return consequentialBrowserAction.test(String(args?.target || ''));
   if (name === 'ui_click_button') return consequentialBrowserAction.test(String(args?.name || ''));
