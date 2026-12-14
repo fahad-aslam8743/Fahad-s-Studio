@@ -1049,7 +1049,7 @@ public static class JarvisInputNative {
        try{
          $current=$focused.Current
          $focusedInfo=(@([string]$current.Name,[string]$current.AutomationId,[string]$current.ClassName,[string]$current.AccessKey,[string]$current.HelpText) -join ' ')
-         if($current.IsPassword -or $focusedInfo -match '(?i)password|passwd|one.?time|otp|verification.?code|security.?code|recovery.?code|credit.?card|card.?number|cc.?number|cvv|cvc|pin.?code'){
+         if($current.IsPassword -or $focusedInfo -match '(?i)password|passwd|one.?time|otp|verification.?code|security.?code|recovery.?code|secret|access.?token|api.?key|social.?security|ssn|tax.?id|national.?id|passport|credit.?card|card.?number|cc.?number|cvv|cvc|pin.?code'){
            throw 'JARVIS will not type into a password, one-time-code, recovery-code, payment-card, or PIN field. Enter that information yourself.'
          }
        }catch{
