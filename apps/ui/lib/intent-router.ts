@@ -669,7 +669,7 @@ export function isActionOrToolRequest(message: string): boolean {
     // Allow explicit "what did I miss" / "what's on my screen" / "what are open tabs"
     if (!/^(?:what\s+did\s+i\s+miss|what(?:'s|\s+is)\s+on\s+my\s+screen|what\s+are\s+(?:my\s+|the\s+)?(?:open\s+)?(?:browser\s+)?tabs)\b/i.test(m)) {
       // Only treat as a tool request if an explicit desktop/app target is named
-      if (!/(?:youtube|whatsapp|gmail|chrome|edge|vs\s*code|vscode|notepad|calculator|terminal|powershell|chatgpt|openai|browser|website|computer|screen|screenshot|tab|window|kholo|khol\s+do|chalao|یوٹیوب|واٹس\s*ایپ|جی\s*میل|گوگل|وی\s*ایس\s*کوڈ|کھولو|اوپن|چلاؤ)/iu.test(m)) {
+      if (!/(?:youtube|whatsapp|gmail|chrome|edge|vs\s*code|vscode|notepad|calculator|terminal|powershell|chatgpt|openai|browser|website|computer|desktop|screen|screenshot|tab|window|kholo|khol\s+do|chalao|یوٹیوب|واٹس\s*ایپ|جی\s*میل|گوگل|وی\s*ایس\s*کوڈ|کھولو|اوپن|چلاؤ)/iu.test(m)) {
         return false;
       }
     }
