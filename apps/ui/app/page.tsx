@@ -1549,7 +1549,12 @@ export default function Home() {
 
   async function decideTool(approved: boolean) {
     if (!pending) return;
-    let nextPending: typeof pending = null;
+    let nextPending: {
+      id: string;
+      tool: string;
+      args: unknown;
+      resume?: {message: string; history: Array<{name: string; args: unknown; result: unknown}>};
+    } | null = null;
     try {
       if (pending.tool === 'schedule_whatsapp' || pending.tool === 'schedule_gmail') {
         if (!approved) {
