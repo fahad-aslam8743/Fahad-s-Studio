@@ -43,7 +43,8 @@ test.describe('P3 Tool Definitions & SAFE vs CONFIRM Risk Gates', () => {
       'clipboard_read',
       'clipboard_write',
       'ui_inspect',
-      'ui_automation'
+      'ui_automation',
+      'computer_screen'
     ];
 
     for (const toolName of requiredConfirmTools) {
@@ -67,6 +68,13 @@ test.describe('P3 Tool Definitions & SAFE vs CONFIRM Risk Gates', () => {
       'youtube_play',
       'youtube_music_play',
       'browser_inspect',
+      'browser_page_state',
+      'browser_click',
+      'browser_fill',
+      'browser_press',
+      'browser_scroll',
+      'computer_mouse',
+      'computer_keyboard',
       'browser_nav',
       'whatsapp_open',
       'gmail_open',
@@ -200,6 +208,28 @@ test.describe('P3 Schema Validation via Zod specs', () => {
     assert.throws(() => {
       specs.ui_type_text.parse({});
     });
+  });
+
+  test('browser and computer interaction tools validate bounded inputs', () => {
+    assert.deepEqual(specs.browser_page_state.parse({}), {});
+    assert.equal(specs.browser_click.parse({target: 'Search'}).target, 'Search');
+    assert.deepEqual(specs.browser_fill.parse({field: 'Search', value: 'Next.js'}), {field: 'Search', value: 'Next.js'});
+    assert.equal(specs.browser_press.parse({key: 'Enter'}).key, 'Enter');
+    assert.equal(specs.browser_scroll.parse({direction: 'down'}).amount, 650);
+    assert.deepEqual(specs.computer_screen.parse({}), {});
+
+    const click = specs.computer_mouse.parse({action: 'click', x: 640, y: 360});
+    assert.equal(click.action, 'click');
+    assert.equal(click.x, 640);
+    assert.equal(click.y, 360);
+    const shortcut = specs.computer_keyboard.parse({action: 'hotkey', key: 'CTRL+SHIFT+T'});
+    assert.equal(shortcut.key, 'CTRL+SHIFT+T');
+    assert.throws(() => specs.browser_click.parse({target: ''}));
+    assert.throws(() => specs.browser_fill.parse({field: 'Password', value: 'x'.repeat(10001)}));
+    assert.throws(() => specs.computer_mouse.parse({action: 'click', x: 30000, y: 1}));
+    assert.throws(() => specs.computer_mouse.parse({action: 'click'}));
+    assert.deepEqual(specs.computer_mouse.parse({action: 'scroll', direction: 'down'}).action, 'scroll');
+    assert.throws(() => specs.computer_keyboard.parse({action: 'type', key: 'arbitrary'}));
   });
 
   test('youtube_music_play validates query length and presence', () => {

@@ -39,13 +39,46 @@ const effectiveRisk = (name: Name) => {
   return base === 'CONFIRM' && selected === 'SAFE' ? 'CONFIRM' : base === 'BLOCKED' ? 'BLOCKED' : selected;
 };
 
+const consequentialBrowserAction = /\\b(send|submit|post|publish|share|buy|purchase|checkout|pay|payment|place order|confirm order|delete|remove|disconnect|revoke|transfer|withdraw|sign out|log out|logout|cancel subscription|book now|apply now|upload|download|save|update|apply|create|invite|accept|decline|install|enable|disable|subscribe|unsubscribe|reset|close account|delete account|change password)\\b/i;
+function needsActionConfirmation(name: Name, args: any): boolean {
+  if (name === 'browser_click') return consequentialBrowserAction.test(String(args?.target || ''));
+  if (name === 'ui_click_button') return consequentialBrowserAction.test(String(args?.name || ''));
+  if (name === 'browser_press') return ['enter', 'return'].includes(String(args?.key || '').toLowerCase());
+  if (name === 'computer_mouse') return ['click', 'double_click', 'right_click'].includes(String(args?.action || ''));
+  if (name === 'computer_keyboard') {
+    const key = String(args?.key || '').toLowerCase();
+    return args?.action === 'press' && ['enter', 'return'].includes(key) ||
+      args?.action === 'hotkey' && /^(alt\\+f4|ctrl\\+w|ctrl\\+enter|ctrl\\+shift\\+w)$/i.test(key);
+  }
+  return false;
+}
+
 const videoPending = new Map<string, {kind: 'render' | 'install'; args: unknown; sourceId: number; expires: number}>();
 
 async function log(name: string, args: unknown, outcome: string, result: unknown) {
   const dir = app.getPath('userData');
   await mkdir(dir, {recursive: true});
-  const safeArgs = name === 'clipboard_write' ? {text: '[REDACTED]'} : args;
-  const safeResult = name === 'clipboard_read' ? {text: '[REDACTED]'} : result;
+  let safeArgs: unknown = args;
+  if (name === 'clipboard_write' || name === 'ui_type_text') {
+    const value = args as any;
+    safeArgs = name === 'clipboard_write' ? {text: '[REDACTED]', length: String(value?.text || '').length} : {text: '[REDACTED]', length: String(value?.text || '').length};
+  } else if (name === 'browser_fill') {
+    const value = args as any;
+    safeArgs = {field: value?.field, value: '[REDACTED]', length: String(value?.value || '').length};
+  }
+  let safeResult: unknown = result;
+  if (name === 'clipboard_read' || name === 'ui_read_window_text') {
+    safeResult = {content: '[REDACTED]', actualState: (result as any)?.actualState};
+  } else if (name === 'computer_screen') {
+    const value = result as any;
+    safeResult = {...value, imageBase64: value?.imageBase64 ? '[REDACTED: image retained only in the active agent turn]' : undefined};
+  } else if (name === 'browser_page_state') {
+    const value = result as any;
+    safeResult = {status: value?.status, title: value?.title, url: value?.url, controlCount: Array.isArray(value?.controls) ? value.controls.length : 0, tabCount: Array.isArray(value?.tabs) ? value.tabs.length : 0, content: '[REDACTED]'};
+  } else if (name === 'browser_inspect') {
+    const value = result as any;
+    safeResult = {title: value?.title, url: value?.url, characterCount: value?.characterCount, matchCount: value?.matchCount, content: '[REDACTED]'};
+  }
   await appendFile(
     path.join(dir, 'tool-audit.jsonl'),
     JSON.stringify({time: new Date().toISOString(), name, args: safeArgs, outcome, result: safeResult}) + '\n'
@@ -195,11 +228,12 @@ export function attachLocalAgent() {
     if (!d) throw Error('Unknown tool');
     const args = specs[input.name].parse(input.args);
     const configured = effectiveRisk(input.name);
+    const actionNeedsApproval = needsActionConfirmation(input.name, args);
     if (configured === 'BLOCKED') {
       await log(input.name, args, 'blocked', null);
       return {status: 'blocked', reason: 'UI automation requires explicit implementation approval'};
     }
-    if (configured === 'CONFIRM') {
+    if (configured === 'CONFIRM' || actionNeedsApproval) {
       const id = randomUUID();
       pending.set(id, {name: input.name, args, sourceId: event.sender.id, expires: Date.now() + 60000});
       await log(input.name, args, 'pending', null);

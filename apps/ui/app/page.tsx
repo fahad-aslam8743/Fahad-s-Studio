@@ -173,7 +173,12 @@ export default function Home() {
   const [toolName, setToolName] = useState('list_running_apps');
   const [toolArgs, setToolArgs] = useState('{}');
   const [toolList, setToolList] = useState<Array<{name: string; risk: string; description: string}>>([]);
-  const [pending, setPending] = useState<{id: string; tool: string; args: unknown} | null>(null);
+  const [pending, setPending] = useState<{
+    id: string;
+    tool: string;
+    args: unknown;
+    resume?: {message: string; history: Array<{name: string; args: unknown; result: unknown}>};
+  } | null>(null);
   const [toolResult, setToolResult] = useState('');
   const [apiUrl, setApiUrl] = useState(DEFAULT_API);
   const [isDevMode, setIsDevMode] = useState(false);
@@ -1544,6 +1549,12 @@ export default function Home() {
 
   async function decideTool(approved: boolean) {
     if (!pending) return;
+    let nextPending: {
+      id: string;
+      tool: string;
+      args: unknown;
+      resume?: {message: string; history: Array<{name: string; args: unknown; result: unknown}>};
+    } | null = null;
     try {
       if (pending.tool === 'schedule_whatsapp' || pending.tool === 'schedule_gmail') {
         if (!approved) {
@@ -1587,13 +1598,62 @@ export default function Home() {
           ]);
         }
       } else if (window.irfan) {
-        setToolResult(JSON.stringify(await window.irfan.decide(pending.id, approved)));
+        const decision: any = await window.irfan.decide(pending.id, approved);
+        setToolResult(JSON.stringify(decision));
+        if (approved && pending.resume && decision?.status === 'completed') {
+          addTelemetry('[COMPUTER OPERATOR: APPROVAL RECEIVED — RESUMING TASK]');
+          const resumed = await runAgentLoop({
+            message: pending.resume.message,
+            tools: toolList,
+            propose: window.irfan.propose,
+            requestBackend: request,
+            onToolStart: (toolName) => addTelemetry('[COMPUTER OPERATOR: ' + toolName + ']'),
+            onDiagnostic: (line) => addTelemetry(line),
+            _history: [
+              ...pending.resume.history,
+              {name: pending.tool, args: pending.args, result: decision.result}
+            ]
+          });
+          if (resumed.confirmationRequired) {
+            nextPending = resumed.confirmationRequired;
+            setMessages(prev => [...prev, {
+              role: 'assistant',
+              content: resumed.finalReply || 'Another approval is required before the next action.',
+              time: new Date().toLocaleTimeString()
+            }]);
+          } else if (resumed.done && resumed.finalReply) {
+            setMessages(prev => [...prev, {
+              role: 'assistant',
+              content: resumed.finalReply!,
+              time: new Date().toLocaleTimeString()
+            }]);
+            await play(resumed.spokenReply || resumed.finalReply);
+          } else {
+            setMessages(prev => [...prev, {
+              role: 'assistant',
+              content: 'The approved action completed. I could not safely determine the next step, so the task is paused.',
+              time: new Date().toLocaleTimeString()
+            }]);
+          }
+        } else if (!approved) {
+          setMessages(prev => [...prev, {
+            role: 'assistant',
+            content: 'Action declined. I stopped the computer task.',
+            time: new Date().toLocaleTimeString()
+          }]);
+        } else if (decision?.status === 'completed') {
+          setMessages(prev => [...prev, {
+            role: 'assistant',
+            content: `Approved action completed: ${pending.tool.replace(/_/g, ' ')}.`,
+            time: new Date().toLocaleTimeString()
+          }]);
+        }
       }
       setError('');
     } catch (e) {
       setError(String(e));
     } finally {
-      setPending(null);
+      setPending(nextPending);
     }
   }
 

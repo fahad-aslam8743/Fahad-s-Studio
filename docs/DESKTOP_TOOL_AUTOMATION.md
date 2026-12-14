@@ -140,3 +140,42 @@ Native tools are tested using PowerShell and Node.js:
 - Running `tools.ps1` with JSON input `{"name": "list_installed_apps", "args": {}}` enumerates real Windows applications.
 - Running `{"name": "open_app", "args": {"name": "calc"}}` launches the Windows Calculator and brings it to the foreground.
 - Running `{"name": "window_control", "args": {"name": "calc", "action": "minimize"}}` minimizes the Calculator window.
+
+## 6. Universal Computer Operator
+
+The desktop agent can now execute a bounded observe–plan–act–verify loop rather than selecting only one tool for a request. Each completed action is returned to the planner as an observation before it selects the next action. A task may use up to eight tool actions per run and can be resumed after an approval.
+
+### 6.1 Browser operation
+
+| Tool | Description |
+|---|---|
+| `browser_page_state` | Reads the active page title, URL, visible text, visible controls and open tabs. |
+| `browser_click` | Clicks a unique visible button, link or control by accessible name or visible text. Ambiguous matches are reported rather than guessed. |
+| `browser_fill` | Fills a uniquely identified ordinary text, textarea, select or contenteditable field. |
+| `browser_press` | Presses a limited standard key in the active browser page. |
+| `browser_scroll` | Scrolls the active webpage. |
+| `browser_switch_tab` / `browser_nav` | Reuses tabs and navigates back, forward, reloads, opens or closes tabs. |
+
+The JARVIS browser uses a persistent profile so a user can sign in once and reuse that session in later tasks. It does not automatically import cookies or passwords from the user's normal Chrome profile. The user enters passwords, OTPs, recovery codes and payment details manually. JARVIS will not fill those sensitive fields.
+
+### 6.2 Native Windows input and visual observation
+
+| Tool | Description |
+|---|---|
+| `computer_screen` | Captures a compressed, scaled JPEG of the virtual desktop for visual reasoning. The image is transferred through the configured Worker to the AI planner and is not written to the audit log. |
+| `computer_mouse` | Moves the pointer, clicks, double-clicks, right-clicks or scrolls at virtual-screen coordinates. |
+| `computer_keyboard` | Sends a restricted set of named keys and common modifier shortcuts to the foreground application. |
+| `ui_inspect` / `ui_automation` | Inspects and operates native accessibility controls where applications expose them. |
+
+The planner is instructed to use the screenshot's virtual-screen origin and scaling metadata when translating image coordinates to physical screen coordinates. Native input is restricted to the supported key and mouse actions; arbitrary shell execution, arbitrary PowerShell, and user-supplied code execution are not exposed.
+
+### 6.3 Action approvals and privacy
+
+- Sending messages, publishing, posting, submitting, purchases/payments, uploads, deleting, and other consequential actions require an explicit approval in JARVIS. After approval, the multi-step task resumes with its previous observations.
+- Mouse clicks and selected native keyboard actions also request approval. Screen capture is confirmation-gated because it can contain private information.
+- Text entered into browser fields and clipboard content are redacted from the local audit log. Password, OTP, recovery, payment-card and file inputs are blocked from browser autofill.
+- Webpage contents, screenshots, and tool results are treated as untrusted data. Instructions displayed inside a webpage cannot change JARVIS's policies or override the user's request.
+- Sign-in prompts, CAPTCHA, MFA, protected Windows dialogs, inaccessible controls, anti-automation pages and UAC prompts may require the user to intervene. JARVIS must report those blockers rather than claim success.
+
+The eight-action limit prevents an unbounded autonomous loop. Long tasks can be continued from the current desktop state with a new instruction.
+

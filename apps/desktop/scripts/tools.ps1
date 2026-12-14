@@ -3,6 +3,7 @@ try {
   $request=[Console]::In.ReadToEnd() | ConvertFrom-Json
   $name=[string]$request.name
   $a=$request.args
+  . (Join-Path $PSScriptRoot 'computer-input.ps1')
   function Out($x){$x | ConvertTo-Json -Depth 8 -Compress;exit 0}
 
   function AppList {
@@ -917,6 +918,18 @@ public class MicHelper {
    'abort_shutdown' {
      Start-Process -FilePath 'shutdown.exe' -ArgumentList @('/a')
      Out @{ok=$true;action='abort_shutdown';actualState='Pending system shutdown or restart cancelled successfully'}
+   }
+
+   'computer_screen' {
+     Out (Invoke-JarvisComputerInput -Name $name -InputArgs $a)
+   }
+
+   'computer_mouse' {
+     Out (Invoke-JarvisComputerInput -Name $name -InputArgs $a)
+   }
+
+   'computer_keyboard' {
+     Out (Invoke-JarvisComputerInput -Name $name -InputArgs $a)
    }
 
    'ui_click_button' {

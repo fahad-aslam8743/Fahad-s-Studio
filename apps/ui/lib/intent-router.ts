@@ -669,13 +669,13 @@ export function isActionOrToolRequest(message: string): boolean {
     // Allow explicit "what did I miss" / "what's on my screen" / "what are open tabs"
     if (!/^(?:what\s+did\s+i\s+miss|what(?:'s|\s+is)\s+on\s+my\s+screen|what\s+are\s+(?:my\s+|the\s+)?(?:open\s+)?(?:browser\s+)?tabs)\b/i.test(m)) {
       // Only treat as a tool request if an explicit desktop/app target is named
-      if (!/(?:youtube|whatsapp|gmail|chrome|edge|vs\s*code|vscode|notepad|calculator|terminal|powershell|screenshot|tab|window|kholo|khol\s+do|chalao|یوٹیوب|واٹس\s*ایپ|جی\s*میل|گوگل|وی\s*ایس\s*کوڈ|کھولو|اوپن|چلاؤ)/iu.test(m)) {
+      if (!/(?:youtube|whatsapp|gmail|chrome|edge|vs\s*code|vscode|notepad|calculator|terminal|powershell|chatgpt|openai|browser|website|computer|desktop|screen|screenshot|tab|window|kholo|khol\s+do|chalao|یوٹیوب|واٹس\s*ایپ|جی\s*میل|گوگل|وی\s*ایس\s*کوڈ|کھولو|اوپن|چلاؤ)/iu.test(m)) {
         return false;
       }
     }
   }
 
   const actionVerbs =
-    /(?:open|launch|start|run|close|kill|terminate|switch\s+to|go\s+to|visit|browse|turn\s+on|turn\s+off|set|adjust|increase|decrease|mute|unmute|volume|brightness|dark\s+mode|light\s+mode|lock|sleep|shutdown|shut\s*down|restart|reboot|abort|screenshot|capture|clipboard|copy|paste|search|play|stream|google|find|move|delete|remove|inspect|summarize|read\s+(?:this|the)\s+(?:page|window)|click|press|type|snap|maximize|minimize|restore|focus|whatsapp|gmail|email|youtube|khol|kholo|khol\s+do|kholna|chalao|chala\s+do|lagao|band\s+karo|खोलो|کھولو|کھول\s+دو|کھولیں|اوپن\s+کرو|آن\s+کرو|چلاؤ|لگاؤ|بند\s+کرو|میکسمائز|منیمائز|یوٹیوب|واٹس\s*ایپ|جی\s*میل)/iu;
+    /(?:open|launch|start|run|close|kill|terminate|switch\s+to|go\s+to|visit|browse|navigate|login|log\s+in|sign\s+in|sign\s+up|fill|enter|submit|send|download|upload|scroll|research|compare|select|choose|save|attach|reply|message|form|turn\s+on|turn\s+off|set|adjust|increase|decrease|mute|unmute|volume|brightness|dark\s+mode|light\s+mode|lock|sleep|shutdown|shut\s*down|restart|reboot|abort|screenshot|capture|clipboard|copy|paste|search|play|stream|google|find|move|delete|remove|inspect|summarize|read\s+(?:this|the)\s+(?:page|window)|click|press|type|snap|maximize|minimize|restore|focus|whatsapp|gmail|email|youtube|khol|kholo|khol\s+do|kholna|chalao|chala\s+do|lagao|band\s+karo|खोलो|کھولو|کھول\s+دو|کھولیں|اوپن\s+کرو|آن\s+کرو|چلاؤ|لگاؤ|بند\s+کرو|میکسمائز|منیمائز|یوٹیوب|واٹس\s*ایپ|جی\s*میل)/iu;
   return actionVerbs.test(m);
 }

@@ -42,6 +42,24 @@ export const specs = {
   youtube_play: z.object({query: z.string().min(1).max(500)}),
   youtube_music_play: z.object({query: z.string().min(1).max(500)}),
   browser_inspect: z.object({mode: z.enum(['summary', 'search', 'tabs']).default('summary'), query: z.string().max(200).optional()}),
+  browser_page_state: z.object({}),
+  browser_click: z.object({target: z.string().min(1).max(180)}),
+  browser_fill: z.object({field: z.string().min(1).max(180), value: z.string().max(10000)}),
+  browser_press: z.object({key: z.string().min(1).max(32)}),
+  browser_scroll: z.object({direction: z.enum(['up', 'down', 'left', 'right']), amount: z.number().int().min(100).max(1800).default(650)}),
+  computer_screen: z.object({}),
+  computer_mouse: z.object({
+    action: z.enum(['move', 'click', 'double_click', 'right_click', 'scroll']),
+    x: z.number().int().min(-10000).max(10000).optional(),
+    y: z.number().int().min(-10000).max(10000).optional(),
+    direction: z.enum(['up', 'down']).optional(),
+    amount: z.number().int().min(100).max(1800).optional()
+  }).superRefine((value, ctx) => {
+    if (value.action !== 'scroll' && (value.x === undefined || value.y === undefined)) {
+      ctx.addIssue({code: z.ZodIssueCode.custom, message: 'Mouse movement and clicks require both x and y screen coordinates.'});
+    }
+  }),
+  computer_keyboard: z.object({action: z.enum(['press', 'hotkey']), key: z.string().min(1).max(32)}),
   browser_nav: z.object({action: z.enum(['back', 'forward', 'reload', 'new_tab', 'close_tab']), url: z.string().optional()}),
   whatsapp_open: z.object({}),
   whatsapp_find_chat: z.object({contact: z.string().min(1).max(160)}),
@@ -97,7 +115,8 @@ const confirm = new Set<Name>([
   'clipboard_read',
   'clipboard_write',
   'ui_inspect',
-  'ui_automation'
+  'ui_automation',
+  'computer_screen'
 ]);
 
 const descriptions: Record<Name, string> = {
@@ -114,6 +133,14 @@ const descriptions: Record<Name, string> = {
   youtube_play: 'Search YouTube and initiate playback for requested song or video',
   youtube_music_play: 'Search YouTube Music and stream requested track or artist',
   browser_inspect: 'Inspect visible page text summary, search within page, or list browser tabs',
+  browser_page_state: 'Observe active webpage text, visible buttons, links, input fields, coordinates, and open tabs for multi-step computer operation',
+  browser_click: 'Click a visible webpage button, link, or control by its accessible name or visible text; sensitive send/submit/purchase actions require approval',
+  browser_fill: 'Fill a named visible webpage field. Passwords, OTPs, payment details, and file inputs are blocked; values are redacted from local audit logs',
+  browser_press: 'Press a standard keyboard key in the active browser page',
+  browser_scroll: 'Scroll the active webpage up, down, left, or right',
+  computer_screen: 'Capture a compressed desktop screenshot for visual computer-use reasoning; screenshot sharing requires user approval',
+  computer_mouse: 'Move the Windows pointer, click, double-click, right-click, or scroll at screen coordinates; clicks require approval',
+  computer_keyboard: 'Press a supported Windows keyboard key or shortcut in the foreground application',
   browser_nav: 'Navigate active browser session (back, forward, reload, new_tab, close_tab)',
   whatsapp_open: 'Open or switch to WhatsApp Web tab in browser without reloading',
   whatsapp_find_chat: 'Open WhatsApp Web tab and search/select a chat contact safely',
@@ -189,6 +216,21 @@ export async function runNative(name: Name, input: unknown): Promise<unknown> {
   if (name === 'browser_inspect') {
     return getBrowserService().inspectPage(args.mode, args.query);
   }
+  if (name === 'browser_page_state') {
+    return getBrowserService().inspectInteractivePage();
+  }
+  if (name === 'browser_click') {
+    return getBrowserService().clickElement(args.target);
+  }
+  if (name === 'browser_fill') {
+    return getBrowserService().fillField(args.field, args.value);
+  }
+  if (name === 'browser_press') {
+    return getBrowserService().pressKey(args.key);
+  }
+  if (name === 'browser_scroll') {
+    return getBrowserService().scrollPage(args.direction, args.amount);
+  }
   if (name === 'browser_nav') {
     return getBrowserService().navigate(args.action, args.url);
   }
@@ -229,7 +271,7 @@ export async function runNative(name: Name, input: unknown): Promise<unknown> {
 
     proc.stdout.on('data', b => {
       stdout += b.toString();
-      if (stdout.length > 500000) proc.kill();
+      if (stdout.length > 1_200_000) proc.kill();
     });
 
     proc.stderr.on('data', b => {
