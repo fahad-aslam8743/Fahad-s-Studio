@@ -201,7 +201,7 @@ public class NativeWindows {
    'open_app' {
     $rawQ=([string]$a.name).Trim()
     $workspaceArg=if($a.workspace){([string]$a.workspace).Trim()}else{''}
-    $rawCommand = $rawQ.Trim().TrimEnd('.', '!', '?', '؟')
+    $rawCommand = ($rawQ.Trim() -replace '[.!?؟]+$', '')
     if(
       $rawCommand -match '^(?:(?:hey|hi|hello)\s+)?(?:jarvis[\s,:;-]+)?(?:(?:please|pls|kindly)\s+)?(?:open|launch|start|run)\s+(?:the\s+)?(?:app|application|desktop\s+app|program|software|window)$' -or
       $rawCommand -match '^(?:app|application|desktop\s+app|program|software|window)$'
