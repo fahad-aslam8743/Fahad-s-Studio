@@ -64,9 +64,11 @@ test.describe('Windows app-command normalization', {skip: process.platform !== '
   });
 
   test('does not match or launch an arbitrary app when the target is unspecified', async () => {
-    const result = await invoke('open_app', {name: 'open app'});
-    assert.equal(result.status, 'not_found');
-    assert.equal(result.verified, false);
-    assert.match(result.message, /specify which application/i);
+    for (const name of ['open app', 'open application', 'open desktop app', 'open program']) {
+      const result = await invoke('open_app', {name});
+      assert.equal(result.status, 'not_found', 'Unexpectedly matched target: ' + name);
+      assert.equal(result.verified, false);
+      assert.match(result.message, /specify which application/i);
+    }
   });
 });
