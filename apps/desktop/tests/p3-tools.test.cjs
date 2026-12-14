@@ -216,7 +216,7 @@ test.describe('P3 Schema Validation via Zod specs', () => {
     assert.deepEqual(specs.browser_fill.parse({field: 'Search', value: 'Next.js'}), {field: 'Search', value: 'Next.js'});
     assert.equal(specs.browser_press.parse({key: 'Enter'}).key, 'Enter');
     assert.equal(specs.browser_scroll.parse({direction: 'down'}).amount, 650);
-    assert.equal(specs.computer_screen.parse({}).toString(), '[object Object]');
+    assert.deepEqual(specs.computer_screen.parse({}), {});
 
     const click = specs.computer_mouse.parse({action: 'click', x: 640, y: 360});
     assert.equal(click.action, 'click');
@@ -227,6 +227,8 @@ test.describe('P3 Schema Validation via Zod specs', () => {
     assert.throws(() => specs.browser_click.parse({target: ''}));
     assert.throws(() => specs.browser_fill.parse({field: 'Password', value: 'x'.repeat(10001)}));
     assert.throws(() => specs.computer_mouse.parse({action: 'click', x: 30000, y: 1}));
+    assert.throws(() => specs.computer_mouse.parse({action: 'click'}));
+    assert.deepEqual(specs.computer_mouse.parse({action: 'scroll', direction: 'down'}).action, 'scroll');
     assert.throws(() => specs.computer_keyboard.parse({action: 'type', key: 'arbitrary'}));
   });
 
