@@ -62,8 +62,10 @@ function registerLiveEmergencyShortcut() {
   if (liveEmergencyShortcutRegistered || !app.isReady()) return;
   if (globalShortcut.isRegistered(liveEmergencyShortcut)) return;
   liveEmergencyShortcutRegistered = globalShortcut.register(liveEmergencyShortcut, () => {
+    const liveRendererIds = new Set(liveControlGrants.keys());
     liveControlGrants.clear();
     for (const [id, item] of pending) {
+      if (!liveRendererIds.has(item.sourceId)) continue;
       pending.delete(id);
       void log(item.name, item.args, 'cancelled_by_emergency_stop', null);
     }
