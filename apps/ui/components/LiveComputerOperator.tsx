@@ -114,6 +114,11 @@ export default function LiveComputerOperator({
   const startingRef = useRef(false);
   const stoppedRef = useRef(false);
   const activeRef = useRef(active);
+  const sessionHandleRef = useRef('');
+  const sessionResumableRef = useRef(false);
+  const reconnectAttemptsRef = useRef(0);
+  const reconnectingRef = useRef(false);
+  const reconnectTimerRef = useRef<number | null>(null);
   activeRef.current = active;
   const liveCallbacksRef = useRef({onReadyChange, onActiveChange, onAudioChunk, onAudioEnd, onInterruptAudio, onTranscript, onTelemetry});
   liveCallbacksRef.current = {onReadyChange, onActiveChange, onAudioChunk, onAudioEnd, onInterruptAudio, onTranscript, onTelemetry};
@@ -177,6 +182,12 @@ export default function LiveComputerOperator({
   async function stopLive(reason = 'Live session stopped', keepScreen = true) {
     stoppedRef.current = true;
     startingRef.current = false;
+    reconnectingRef.current = false;
+    reconnectAttemptsRef.current = 0;
+    sessionHandleRef.current = '';
+    sessionResumableRef.current = false;
+    if (reconnectTimerRef.current !== null) window.clearTimeout(reconnectTimerRef.current);
+    reconnectTimerRef.current = null;
     if (pendingResponseRef.current) {
       const pending = pendingResponseRef.current;
       pendingResponseRef.current = null;
@@ -424,6 +435,31 @@ export default function LiveComputerOperator({
     }
   }
 
+  function scheduleReconnect(reason: string) {
+    if (stoppedRef.current || !activeRef.current || reconnectingRef.current) return;
+    reconnectAttemptsRef.current += 1;
+    if (reconnectAttemptsRef.current > 3) {
+      setProblem('Live connection could not recover. Your screen share remains ready; start live again.');
+      setActive(false);
+      setWorking(false);
+      setLiveStatus('Connection lost · restart live');
+      clearMicrophone();
+      if (screenTimerRef.current !== null) window.clearInterval(screenTimerRef.current);
+      screenTimerRef.current = null;
+      liveCallbacksRef.current.onAudioEnd?.();
+      return;
+    }
+    reconnectingRef.current = true;
+    setWorking(true);
+    setLiveStatus(reason + ' · reconnecting (' + reconnectAttemptsRef.current + '/3)');
+    const delay = Math.min(2500, 500 * reconnectAttemptsRef.current);
+    reconnectTimerRef.current = window.setTimeout(() => {
+      reconnectTimerRef.current = null;
+      reconnectingRef.current = false;
+      void startLiveSession(undefined, true);
+    }, delay);
+  }
+
   function handleServerMessage(raw: unknown) {
     let message: any;
     try {
@@ -466,6 +502,15 @@ export default function LiveComputerOperator({
     if (Array.isArray(calls)) {
       for (const call of calls) void executeLiveTool(call);
     }
+    const resume = message.sessionResumptionUpdate || message.session_resumption_update;
+    if (resume) {
+      const nextHandle = resume.newHandle || resume.new_handle || '';
+      sessionResumableRef.current = Boolean(resume.resumable && nextHandle);
+      sessionHandleRef.current = sessionResumableRef.current ? String(nextHandle) : '';
+    }
+    if (message.goAway || message.go_away) {
+      scheduleReconnect('Gemini is rotating this live session');
+    }
     const cancelled = message.toolCallCancellation?.ids || message.tool_call_cancellation?.ids;
     if (Array.isArray(cancelled)) {
       const pending = pendingResponseRef.current;
@@ -480,9 +525,22 @@ export default function LiveComputerOperator({
     }
   }
 
-  async function startLiveSession(preRollAudio?: string) {
-    if (startingRef.current || active || !screenReady) return;
+  async function startLiveSession(preRollAudio?: string, reconnect = false) {
+    if (startingRef.current || (active && !reconnect) || !screenReady) return;
     startingRef.current = true;
+    if (reconnect) {
+      const previousSocket = socketRef.current;
+      socketRef.current = null;
+      if (previousSocket) {
+        previousSocket.onclose = null;
+        previousSocket.onmessage = null;
+        previousSocket.onerror = null;
+        try { previousSocket.close(1000, 'Live session resumption'); } catch {}
+      }
+      clearMicrophone();
+      if (screenTimerRef.current !== null) window.clearInterval(screenTimerRef.current);
+      screenTimerRef.current = null;
+    }
     stoppedRef.current = false;
     setProblem('');
     setWorking(true);
@@ -519,15 +577,8 @@ export default function LiveComputerOperator({
       };
       socket.onclose = () => {
         if (!stoppedRef.current) {
-          setProblem('The live voice connection closed. Start live mode again.');
-          setLiveStatus('Connection closed');
-          setActive(false);
-          setWorking(false);
-          clearMicrophone();
-          if (screenTimerRef.current !== null) window.clearInterval(screenTimerRef.current);
-          screenTimerRef.current = null;
           liveCallbacksRef.current.onAudioEnd?.();
-          liveCallbacksRef.current.onActiveChange?.(false);
+          scheduleReconnect('Live connection dropped');
         }
       };
       await new Promise<void>((resolve, reject) => {
@@ -550,6 +601,12 @@ export default function LiveComputerOperator({
           systemInstruction: {parts: [{text: instructions}]},
           inputAudioTranscription: {},
           outputAudioTranscription: {},
+          sessionResumption: {
+            transparent: true,
+            ...(reconnect && sessionResumableRef.current && sessionHandleRef.current
+              ? {handle: sessionHandleRef.current}
+              : {})
+          },
           tools: [{
             functionDeclarations: [{
               name: 'computer_action',
@@ -567,6 +624,8 @@ export default function LiveComputerOperator({
         }
       }));
       await setupReady;
+      reconnectAttemptsRef.current = 0;
+      reconnectingRef.current = false;
       if (preRollAudio) {
         sendSocket({realtimeInput: {mediaChunks: [{mimeType: 'audio/pcm;rate=16000', data: preRollAudio}]}});
       } else {
@@ -655,6 +714,8 @@ export default function LiveComputerOperator({
     return () => {
       window.removeEventListener('keydown', emergencyStop, true);
       stoppedRef.current = true;
+      if (reconnectTimerRef.current !== null) window.clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = null;
       if (screenTimerRef.current !== null) window.clearInterval(screenTimerRef.current);
       clearMicrophone();
       try { socketRef.current?.close(); } catch {}
