@@ -5,6 +5,7 @@ import Wave from '../components/Wave';
 import EmailPanel from '../components/EmailPanel';
 import VideoPanel from '../components/VideoPanel';
 import WakeWord from '../components/WakeWord';
+import LiveComputerOperator from '../components/LiveComputerOperator';
 import DevicesPanel from '../components/DevicesPanel';
 import DesktopPermissions from '../components/DesktopPermissions';
 import RemoteInbox from '../components/RemoteInbox';
@@ -189,6 +190,10 @@ export default function Home() {
   const [tab, setTab] = useState<'console' | 'perf' | 'notifs' | 'personas' | 'scheduler' | 'email' | 'video' | 'devices' | 'whatsapp' | 'settings' | 'devtools'>('console');
   const [policies, setPolicies] = useState<Array<{name: string; risk: string; minimum: string}>>([]);
   const [showSetup, setShowSetup] = useState(false);
+  const [liveReady, setLiveReady] = useState(false);
+  const [liveActive, setLiveActive] = useState(false);
+  const [liveLaunch, setLiveLaunch] = useState<{id: number; event: any} | null>(null);
+  const liveLaunchCounterRef = useRef(0);
   const [voiceMode, setVoiceMode] = useState<'local' | 'cloud'>('local');
   const speechQueueRef = useRef<Array<{
     text: string;
@@ -242,6 +247,7 @@ export default function Home() {
   const utterance = useRef<HTMLAudioElement | null>(null);
   const stop = useRef<AbortController | null>(null);
   const streamerRef = useRef<AudioStreamer | null>(null);
+  const liveAudioStreamStartedRef = useRef(false);
   const ttsAbortRef = useRef<AbortController | null>(null);
   const lastSpokenUtteranceRef = useRef<string>('');
   const recentSpokenPhrasesRef = useRef<string[]>([]);
@@ -1726,7 +1732,12 @@ export default function Home() {
       {!isMobileApp && typeof window !== 'undefined' && Boolean(window.jarvis || window.irfan) && (
         <div className="mb-4">
           <WakeWord
-            paused={speaking || Boolean(audioStateMachineRef.current?.isSpeakingOrDraining())}
+            paused={speaking || liveActive || Boolean(audioStateMachineRef.current?.isSpeakingOrDraining())}
+            liveReady={liveReady}
+            onLiveWake={event => {
+              liveLaunchCounterRef.current += 1;
+              setLiveLaunch({id: liveLaunchCounterRef.current, event});
+            }}
             currentPhrase={wakePhrase}
             lastAssistantUtterance={lastSpokenUtteranceRef.current}
             onPhraseChange={value => setWakePhrase(value)}
@@ -1757,6 +1768,39 @@ export default function Home() {
               });
             }}
             language={language === 'ur' ? 'ur-PK' : language === 'hi' ? 'hi-IN' : 'en-US'}
+          />
+          <LiveComputerOperator
+            apiUrl={apiUrl}
+            token={token}
+            gender={gender}
+            launch={liveLaunch}
+            onReadyChange={setLiveReady}
+            onActiveChange={active => {
+              setLiveActive(active);
+              if (active) interrupt();
+            }}
+            onAudioChunk={base64 => {
+              const audio = getStreamer();
+              if (!liveAudioStreamStartedRef.current) {
+                liveAudioStreamStartedRef.current = true;
+                audio.beginStream();
+              }
+              audio.queuePcmBase64(base64);
+            }}
+            onAudioEnd={() => {
+              if (liveAudioStreamStartedRef.current) {
+                liveAudioStreamStartedRef.current = false;
+                getStreamer().endStream();
+              }
+            }}
+            onInterruptAudio={() => {
+              liveAudioStreamStartedRef.current = false;
+              getStreamer().stop();
+            }}
+            onTranscript={(role, content) => {
+              addTelemetry('[LIVE ' + role.toUpperCase() + '] ' + content.slice(0, 80));
+            }}
+            onTelemetry={addTelemetry}
           />
         </div>
       )}
