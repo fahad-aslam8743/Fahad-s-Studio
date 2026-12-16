@@ -20,7 +20,7 @@ The local openWakeWord service remains on-device while idle. It keeps a short lo
 - Resume a live connection when Gemini rotates or drops a session, where a valid resumption handle is available.
 - Let the user interrupt, stop, or take over at any time.
 
-Mouse coordinates produced from the model's resized screenshot are translated back to native coordinates for the selected monitor, including monitor offsets and high-DPI scaling. Out-of-frame coordinates are rejected rather than clamped.
+Mouse coordinates produced from the model's resized screenshot are translated back to native coordinates for the selected monitor, including monitor offsets and high-DPI scaling. Out-of-frame coordinates are rejected rather than clamped. If the selected display disconnects, stop live mode and choose a monitor again before resuming computer control.
 
 ## Stop and take over
 
