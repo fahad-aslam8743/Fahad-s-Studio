@@ -113,6 +113,8 @@ export default function LiveComputerOperator({
   const pendingResponseRef = useRef<PendingAction | null>(null);
   const startingRef = useRef(false);
   const stoppedRef = useRef(false);
+  const activeRef = useRef(active);
+  activeRef.current = active;
   const liveCallbacksRef = useRef({onReadyChange, onActiveChange, onAudioChunk, onAudioEnd, onInterruptAudio, onTranscript, onTelemetry});
   liveCallbacksRef.current = {onReadyChange, onActiveChange, onAudioChunk, onAudioEnd, onInterruptAudio, onTranscript, onTelemetry};
 
@@ -630,7 +632,7 @@ export default function LiveComputerOperator({
   useEffect(() => {
     let lastEscapeAt = 0;
     const emergencyStop = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || !active) return;
+      if (event.key !== 'Escape' || !activeRef.current) return;
       const now = Date.now();
       if (now - lastEscapeAt <= 700) {
         event.preventDefault();
