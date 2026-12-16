@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Local openWakeWord sidecar. Idle microphone samples never leave this process."""
 import argparse
+import base64
 import json
 import os
 import sys
 import threading
 import time
+from collections import deque
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -113,6 +115,10 @@ def main():
             return 0
 
         gate = WakeGate(args.threshold)
+        # Keep a tiny local PCM pre-roll so words spoken immediately after the wake phrase
+        # are not lost while the renderer opens its live session. It is only emitted after
+        # a local wake detection and is never uploaded by the idle wake service.
+        preroll = deque(maxlen=26)  # about 2.08 seconds at the 16 kHz / 1280-frame callback size
         stopped = threading.Event()
         paused = threading.Event()
         paused.clear()
@@ -145,10 +151,15 @@ def main():
             if paused.is_set() or stopped.is_set():
                 return
             pcm = np.asarray(indata[:, 0] * 32767, dtype=np.int16)
+            preroll.append(pcm.copy())
             scores = model.predict(pcm)
             score = float(scores.get(model_name, 0.0))
             if gate.update(score, time.monotonic()):
-                emit("wake", score=round(score, 3), model=model_name)
+                buffered = np.concatenate(tuple(preroll)) if preroll else pcm
+                audio_base64 = base64.b64encode(buffered.astype('<i2', copy=False).tobytes()).decode('ascii')
+                emit("wake", score=round(score, 3), model=model_name,
+                     audioBase64=audio_base64, sampleRate=16000,
+                     channels=1, durationMs=round(len(buffered) * 1000 / 16000))
 
         threading.Thread(target=read_commands, daemon=True).start()
 
