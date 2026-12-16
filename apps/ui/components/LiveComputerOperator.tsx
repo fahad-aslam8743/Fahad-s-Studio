@@ -629,6 +629,7 @@ export default function LiveComputerOperator({
           inputAudioTranscription: {},
           outputAudioTranscription: {},
           historyConfig: {initialHistoryInClientContent: true},
+          contextWindowCompression: {triggerTokens: 80000, slidingWindow: {targetTokens: 40000}},
           sessionResumption: {
             transparent: true,
             ...(reconnect && sessionResumableRef.current && sessionHandleRef.current
