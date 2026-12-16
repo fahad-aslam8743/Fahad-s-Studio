@@ -187,6 +187,7 @@ export default function LiveComputerOperator({
     startingRef.current = false;
     reconnectingRef.current = false;
     reconnectAttemptsRef.current = 0;
+    activeToolCallRef.current = false;
     sessionHandleRef.current = '';
     sessionResumableRef.current = false;
     if (reconnectTimerRef.current !== null) window.clearTimeout(reconnectTimerRef.current);
@@ -543,6 +544,7 @@ export default function LiveComputerOperator({
         const bridge = (window as any).jarvis || (window as any).irfan;
         void bridge?.decide?.(pending.id, false).catch(() => {});
         pendingResponseRef.current = null;
+        activeToolCallRef.current = false;
         setPendingAction(null);
         setWorking(false);
         setLiveStatus('Action cancelled');
@@ -626,6 +628,7 @@ export default function LiveComputerOperator({
           systemInstruction: {parts: [{text: instructions}]},
           inputAudioTranscription: {},
           outputAudioTranscription: {},
+          historyConfig: {initialHistoryInClientContent: true},
           sessionResumption: {
             transparent: true,
             ...(reconnect && sessionResumableRef.current && sessionHandleRef.current
