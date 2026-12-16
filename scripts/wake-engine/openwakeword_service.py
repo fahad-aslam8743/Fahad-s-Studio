@@ -119,6 +119,9 @@ def main():
         # are not lost while the renderer opens its live session. It is only emitted after
         # a local wake detection and is never uploaded by the idle wake service.
         preroll = deque(maxlen=26)  # about 2.08 seconds at the 16 kHz / 1280-frame callback size
+        handoff_frames = []
+        handoff_remaining = 0
+        handoff_score = 0.0
         stopped = threading.Event()
         paused = threading.Event()
         paused.clear()
@@ -150,16 +153,32 @@ def main():
                 emit("audio_status", message=str(status))
             if paused.is_set() or stopped.is_set():
                 return
+            nonlocal handoff_remaining
             pcm = np.asarray(indata[:, 0] * 32767, dtype=np.int16)
+            if handoff_remaining > 0:
+                # Keep capturing briefly after detection so the first command words
+                # spoken after "Hey Jarvis" are retained during session connection.
+                handoff_frames.append(pcm.copy())
+                handoff_remaining -= 1
+                if handoff_remaining == 0:
+                    buffered = np.concatenate(handoff_frames) if handoff_frames else pcm
+                    audio_base64 = base64.b64encode(buffered.astype('<i2', copy=False).tobytes()).decode('ascii')
+                    emit("wake", score=round(handoff_score, 3), model=model_name,
+                         audioBase64=audio_base64, sampleRate=16000,
+                         channels=1, durationMs=round(len(buffered) * 1000 / 16000))
+                    handoff_frames.clear()
+                return
             preroll.append(pcm.copy())
             scores = model.predict(pcm)
             score = float(scores.get(model_name, 0.0))
             if gate.update(score, time.monotonic()):
-                buffered = np.concatenate(tuple(preroll)) if preroll else pcm
-                audio_base64 = base64.b64encode(buffered.astype('<i2', copy=False).tobytes()).decode('ascii')
-                emit("wake", score=round(score, 3), model=model_name,
-                     audioBase64=audio_base64, sampleRate=16000,
-                     channels=1, durationMs=round(len(buffered) * 1000 / 16000))
+                # Snapshot the local pre-roll and capture about 1.28 seconds after
+                # detection, giving the user time to speak the actual command.
+                handoff_frames.clear()
+                handoff_frames.extend(tuple(preroll))
+                handoff_remaining = 16
+                handoff_score = round(score, 3)
+                gate.reset()
 
         threading.Thread(target=read_commands, daemon=True).start()
 
