@@ -56,12 +56,11 @@ function needsActionConfirmation(name: Name, args: any): boolean {
 const videoPending = new Map<string, {kind: 'render' | 'install'; args: unknown; sourceId: number; expires: number}>();
 type LiveControlGrant = {ticket: string; expires: number};
 const liveControlGrants = new Map<number, LiveControlGrant>();
-const liveEmergencyShortcut = 'Alt+Shift+J';
-let liveEmergencyShortcutRegistered = false;
+const liveEmergencyShortcutCandidates = ['Alt+Shift+J', 'Ctrl+Alt+Shift+J'];
+let liveEmergencyShortcutRegistered: string | null = null;
 function registerLiveEmergencyShortcut() {
   if (liveEmergencyShortcutRegistered || !app.isReady()) return;
-  if (globalShortcut.isRegistered(liveEmergencyShortcut)) return;
-  liveEmergencyShortcutRegistered = globalShortcut.register(liveEmergencyShortcut, () => {
+  const emergencyStop = () => {
     const liveRendererIds = new Set(liveControlGrants.keys());
     liveControlGrants.clear();
     for (const [id, item] of pending) {
@@ -72,7 +71,14 @@ function registerLiveEmergencyShortcut() {
     for (const window of BrowserWindow.getAllWindows()) {
       if (!window.isDestroyed()) window.webContents.send('live:emergency-stop');
     }
-  });
+  };
+  for (const shortcut of liveEmergencyShortcutCandidates) {
+    if (globalShortcut.isRegistered(shortcut)) continue;
+    if (globalShortcut.register(shortcut, emergencyStop)) {
+      liveEmergencyShortcutRegistered = shortcut;
+      return;
+    }
+  }
 }
 
 function needsLiveActionConfirmation(name: Name, args: any): boolean {
@@ -130,7 +136,7 @@ export function attachLocalAgent() {
   if (app.isReady()) registerLiveEmergencyShortcut();
   else void app.whenReady().then(registerLiveEmergencyShortcut);
   app.once('will-quit', () => {
-    if (liveEmergencyShortcutRegistered) globalShortcut.unregister(liveEmergencyShortcut);
+    if (liveEmergencyShortcutRegistered) globalShortcut.unregister(liveEmergencyShortcutRegistered);
     liveEmergencyShortcutRegistered = false;
   });
 
@@ -251,7 +257,7 @@ export function attachLocalAgent() {
     if (process.platform !== 'win32') throw Error('Live PC control is currently supported only by the Windows desktop client.');
     const ticket = randomUUID();
     liveControlGrants.set(event.sender.id, {ticket, expires: Date.now() + 20 * 60 * 1000});
-    return {ticket, expiresInSeconds: 1200};
+    return {ticket, expiresInSeconds: 1200, emergencyStopShortcut: liveEmergencyShortcutRegistered};
   });
 
   registerIpcHandler('live:revoke', (event) => {
