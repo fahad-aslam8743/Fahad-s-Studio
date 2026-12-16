@@ -115,8 +115,8 @@ def main():
             return 0
 
         gate = WakeGate(args.threshold)
-        # Keep a tiny local PCM pre-roll so words spoken immediately after the wake phrase
-        # are not lost while the renderer opens its live session. It is only emitted after
+        # Keep local pre-roll and a short post-wake capture so the command words
+        # spoken after the wake phrase are not lost while the live session connects. It is only emitted after
         # a local wake detection and is never uploaded by the idle wake service.
         preroll = deque(maxlen=26)  # about 2.08 seconds at the 16 kHz / 1280-frame callback size
         handoff_frames = []
