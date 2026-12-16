@@ -206,3 +206,31 @@ test('tampered or malformed live tickets are rejected', async () => {
   assert.equal(await verifyLiveTicket(baseEnv, 'not-a-ticket', now), null);
   assert.equal(await verifyLiveTicket(baseEnv, 'x'.repeat(3000), now), null);
 });
+
+
+test('live session tickets require owner authentication and are bound to the desktop origin', async () => {
+  const anonymous = await worker.fetch(new Request('https://worker.test/live/session', {
+    method: 'POST',
+    headers: {origin: 'jarvis://studio', 'content-type': 'application/json'},
+    body: '{}'
+  }), baseEnv, {});
+  assert.equal(anonymous.status, 401);
+
+  const issued = await worker.fetch(new Request('https://worker.test/live/session', {
+    method: 'POST',
+    headers: {
+      origin: 'jarvis://studio',
+      authorization: 'Bearer ' + baseEnv.APP_TOKEN,
+      'content-type': 'application/json'
+    },
+    body: '{}'
+  }), baseEnv, {});
+  assert.equal(issued.status, 200);
+  const payload = await issued.json();
+  assert.equal(payload.expiresInSeconds, 45);
+  assert.equal(payload.websocketPath, '/live/socket');
+  assert.equal(payload.model, 'models/gemini-3.8-live');
+  const claims = await verifyLiveTicket(baseEnv, payload.ticket);
+  assert.equal(claims?.origin, 'jarvis://studio');
+  assert.equal(claims?.sub, 'owner');
+});
