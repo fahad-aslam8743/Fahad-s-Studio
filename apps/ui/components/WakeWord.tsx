@@ -26,7 +26,9 @@ export default function WakeWord({
   currentPhrase = 'Hey Jarvis',
   onPhraseChange,
   paused = false,
-  lastAssistantUtterance = ''
+  lastAssistantUtterance = '',
+  liveReady = false,
+  onLiveWake
 }: {
   onCommand: (command: string) => void;
   onCommandAudio?: (blob: Blob) => void;
@@ -36,6 +38,8 @@ export default function WakeWord({
   onPhraseChange?: (phrase: string) => void;
   paused?: boolean;
   lastAssistantUtterance?: string;
+  liveReady?: boolean;
+  onLiveWake?: (event: any) => void;
 }) {
   const [state, setState] = useState<WakeState>('initializing');
   const [problem, setProblem] = useState('');
@@ -46,6 +50,9 @@ export default function WakeWord({
   const nativeRef = useRef<NativeWakeBridge | null>(null);
   const greetingRef = useRef(onGreeting);
   const audioHandlerRef = useRef(onCommandAudio);
+  const liveWakeRef = useRef(onLiveWake);
+  const liveReadyRef = useRef(liveReady);
+  const liveStartingRef = useRef(false);
   const pausedRef = useRef(paused);
   const mutedRef = useRef(muted);
   const capturingRef = useRef(false);
@@ -59,6 +66,8 @@ export default function WakeWord({
 
   greetingRef.current = onGreeting;
   audioHandlerRef.current = onCommandAudio;
+  liveWakeRef.current = onLiveWake;
+  liveReadyRef.current = liveReady;
   pausedRef.current = paused;
   mutedRef.current = muted;
 
@@ -195,8 +204,22 @@ export default function WakeWord({
         setProblem('');
         setState(pausedRef.current || mutedRef.current ? 'suspended' : 'listening');
       } else if (event.event === 'wake') {
-        if (pausedRef.current || mutedRef.current || capturingRef.current) return;
+        if (pausedRef.current || mutedRef.current || capturingRef.current || liveStartingRef.current) return;
         void bridge.wakePause?.();
+        if (liveReadyRef.current && liveWakeRef.current) {
+          // Preserve the local wake detector's PCM pre-roll. A live session can
+          // hear the tail of "Hey Jarvis, ..." instead of waiting for another turn.
+          liveStartingRef.current = true;
+          setState('suspended');
+          try {
+            liveWakeRef.current(event);
+          } catch (error: any) {
+            setProblem(String(error?.message || error));
+          } finally {
+            window.setTimeout(() => { liveStartingRef.current = false; }, 5000);
+          }
+          return;
+        }
         greetingRef.current(() => void startCommandCapture(), {immediate: false});
       } else if (event.event === 'paused') {
         setState('suspended');
