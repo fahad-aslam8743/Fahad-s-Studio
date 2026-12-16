@@ -133,6 +133,22 @@ export default function LiveComputerOperator({
   }, [screenReady]);
 
   useEffect(() => {
+    const bridge = (window as any).jarvis || (window as any).irfan;
+    const unsubscribe = bridge?.onLiveDisplaySelected?.((display: {x: number; y: number; displayId: string}) => {
+      if (!Number.isFinite(display?.x) || !Number.isFinite(display?.y) || !display?.displayId) {
+        displayOriginRef.current = null;
+        return;
+      }
+      displayOriginRef.current = {x: Math.trunc(display.x), y: Math.trunc(display.y), displayId: String(display.displayId)};
+      liveCallbacksRef.current.onTelemetry?.('[LIVE PC] Selected monitor mapped to Windows coordinates');
+    });
+    return () => {
+      try { unsubscribe?.(); } catch {}
+      displayOriginRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
     liveCallbacksRef.current.onActiveChange?.(active);
   }, [active]);
 
@@ -217,6 +233,8 @@ export default function LiveComputerOperator({
       screenStreamRef.current?.getTracks().forEach(track => track.stop());
       screenStreamRef.current = null;
       if (screenVideoRef.current) screenVideoRef.current.srcObject = null;
+      displayOriginRef.current = null;
+      lastFrameSizeRef.current = null;
       setScreenReady(false);
       const bridge = (window as any).jarvis || (window as any).irfan;
       try { await bridge?.revokeLiveControl?.(); } catch {}
@@ -355,6 +373,12 @@ export default function LiveComputerOperator({
       const scale = Math.min(1, 1280 / originalWidth, 800 / originalHeight);
       canvas.width = Math.max(1, Math.round(originalWidth * scale));
       canvas.height = Math.max(1, Math.round(originalHeight * scale));
+      lastFrameSizeRef.current = {
+        width: canvas.width,
+        height: canvas.height,
+        sourceWidth: originalWidth,
+        sourceHeight: originalHeight
+      };
       context.drawImage(video, 0, 0, canvas.width, canvas.height);
       probe.drawImage(video, 0, 0, probeCanvas.width, probeCanvas.height);
       const pixels = probe.getImageData(0, 0, probeCanvas.width, probeCanvas.height).data;
@@ -399,6 +423,19 @@ export default function LiveComputerOperator({
       const raw = args.argumentsJson ?? args.arguments_json ?? '{}';
       toolArgs = typeof raw === 'string' ? JSON.parse(raw) : raw;
       if (!toolArgs || typeof toolArgs !== 'object' || Array.isArray(toolArgs)) throw new Error('Tool arguments must be a JSON object.');
+      if (toolName === 'computer_mouse' && (toolArgs as any).action !== 'scroll') {
+        const point = toolArgs as {x?: unknown; y?: unknown; action?: string};
+        const display = displayOriginRef.current;
+        const frame = lastFrameSizeRef.current;
+        if (!display || !frame) throw new Error('JARVIS has not mapped the selected monitor yet. Stop and share the screen again.');
+        const x = Number(point.x), y = Number(point.y);
+        if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0 || x >= frame.width || y >= frame.height) {
+          throw new Error('Mouse coordinates must be inside the latest shared screenshot.');
+        }
+        const nativeX = display.x + Math.round(x * frame.sourceWidth / frame.width);
+        const nativeY = display.y + Math.round(y * frame.sourceHeight / frame.height);
+        toolArgs = {...point, x: nativeX, y: nativeY};
+      }
     } catch (error: any) {
       sendToolResponse(callId, functionName, {status: 'error', retryable: false, message: String(error?.message || 'Invalid arguments')});
       activeToolCallRef.current = false;
