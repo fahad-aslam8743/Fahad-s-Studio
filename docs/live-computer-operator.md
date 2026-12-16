@@ -35,7 +35,7 @@ Mouse coordinates produced from the model's resized screenshot are translated ba
 - Idle wake-word detection runs locally. Screen frames and live microphone audio are sent only while a live session is active.
 - Gemini receives only a short-lived origin-bound ticket from the Worker. The Gemini API key remains in the Worker.
 - Passwords, one-time codes, recovery codes, private keys, and payment-card details must be entered by the user manually. JARVIS must not request or type them.
-- Sending, submitting, publishing, purchasing, paying, transferring, deleting, account/security changes, and other consequential actions require an approval step. Prefer semantic browser or accessibility controls for these actions; do not use screen coordinates or Enter to bypass confirmation.
+- The user explicitly enables a session-scoped PC-control grant; ordinary pointer movement and routine clicks do not prompt repeatedly. For sending, submitting, publishing, purchasing, paying, transferring, deleting, account/security changes, and other consequential actions, JARVIS must use semantic browser/accessibility controls so the native confirmation gate can recognize the action. It is instructed never to use coordinates or Enter to bypass approval. Keep the desktop visible and take over whenever needed.
 - CAPTCHA, Windows UAC, protected dialogs, and sign-in prompts remain under the user's control.
 
 ## Runtime configuration
