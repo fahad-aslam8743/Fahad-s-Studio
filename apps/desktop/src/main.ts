@@ -807,7 +807,7 @@ app.whenReady().then(() => {
   // Never auto-select a screen and never grant capture to an untrusted frame.
   session.defaultSession.setDisplayMediaRequestHandler(async (request, callback) => {
     if (!request.userGesture || !request.videoRequested || !isTrustedCaptureOrigin(request.securityOrigin || '')) {
-      callback(null);
+      callback(null as any);
       return;
     }
     try {
@@ -816,17 +816,16 @@ app.whenReady().then(() => {
         thumbnailSize: {width: 0, height: 0}
       });
       if (!sources.length) {
-        callback(null);
+        callback(null as any);
         return;
       }
       const buttons = sources.map((source, index) =>
         `Monitor ${index + 1} · ${source.name || 'Display'}`
       );
       buttons.push('Cancel');
-      const requester = request.frame?.top?.webContents;
-      const parent = requester
-        ? BrowserWindow.getAllWindows().find(item => !item.isDestroyed() && item.webContents.id === requester.id)
-        : undefined;
+      const parent = BrowserWindow.getAllWindows().find(item =>
+        !item.isDestroyed() && isTrustedCaptureOrigin(item.webContents.getURL())
+      );
       const options = {
         type: 'question' as const,
         title: 'Share your screen with JARVIS?',
@@ -841,13 +840,13 @@ app.whenReady().then(() => {
         ? await dialog.showMessageBox(parent, options)
         : await dialog.showMessageBox(options);
       if (choice.response < 0 || choice.response >= sources.length) {
-        callback(null);
+        callback(null as any);
         return;
       }
       callback({video: sources[choice.response]});
     } catch (error) {
       void diagnosticLog('displayCapture', String((error as Error)?.message || error));
-      callback(null);
+      callback(null as any);
     }
   });
 
