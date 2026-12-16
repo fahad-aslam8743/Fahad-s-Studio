@@ -239,6 +239,12 @@ export default function LiveComputerOperator({
         await screenVideoRef.current.play().catch(() => {});
       }
       const track = display.getVideoTracks()[0];
+      const displaySurface = (track?.getSettings() as MediaTrackSettings & {displaySurface?: string})?.displaySurface;
+      if (displaySurface && displaySurface !== 'monitor') {
+        display.getTracks().forEach(item => item.stop());
+        display = null;
+        throw new Error('Choose Entire screen in the Windows sharing picker. Window-only sharing cannot give JARVIS full-PC awareness.');
+      }
       track?.addEventListener('ended', () => {
         void stopLive('Desktop sharing ended', false);
       }, {once: true});
@@ -264,7 +270,7 @@ export default function LiveComputerOperator({
     await context.resume();
     const processorSource = [
       'class JarvisLiveCapture extends AudioWorkletProcessor {',
-      '  constructor(){ super(); this.buffer = new Float32Array(2048); this.offset = 0; }',
+      '  constructor(){ super(); this.buffer = new Float32Array(1600); this.offset = 0; }',
       '  process(inputs){',
       '    const channel = inputs[0] && inputs[0][0];',
       '    if (!channel) return true;',
@@ -274,7 +280,7 @@ export default function LiveComputerOperator({
       '      this.buffer.set(channel.subarray(sourceOffset, sourceOffset + count), this.offset);',
       '      this.offset += count; sourceOffset += count;',
       '      if (this.offset >= this.buffer.length) {',
-      '        const block = this.buffer; this.buffer = new Float32Array(2048); this.offset = 0;',
+      '        const block = this.buffer; this.buffer = new Float32Array(1600); this.offset = 0;',
       '        this.port.postMessage(block, [block.buffer]);',
       '      }',
       '    }',
@@ -315,16 +321,35 @@ export default function LiveComputerOperator({
     if (screenTimerRef.current !== null) window.clearInterval(screenTimerRef.current);
     const canvas = document.createElement('canvas');
     const context = canvas.getContext('2d', {alpha: false});
-    if (!context) throw new Error('Desktop image capture is not available.');
+    const probeCanvas = document.createElement('canvas');
+    probeCanvas.width = 32;
+    probeCanvas.height = 18;
+    const probe = probeCanvas.getContext('2d', {willReadFrequently: true});
+    if (!context || !probe) throw new Error('Desktop image capture is not available.');
+    let lastSignature = -1;
+    let lastSentAt = 0;
     const sendFrame = () => {
       if (socket.readyState !== WebSocket.OPEN || socket.bufferedAmount > 650000 || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
       const originalWidth = video.videoWidth || 1280;
       const originalHeight = video.videoHeight || 720;
-      const scale = Math.min(1, 1440 / originalWidth, 900 / originalHeight);
+      const scale = Math.min(1, 1280 / originalWidth, 800 / originalHeight);
       canvas.width = Math.max(1, Math.round(originalWidth * scale));
       canvas.height = Math.max(1, Math.round(originalHeight * scale));
       context.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const encoded = canvas.toDataURL('image/jpeg', 0.62).split(',')[1] || '';
+      probe.drawImage(video, 0, 0, probeCanvas.width, probeCanvas.height);
+      const pixels = probe.getImageData(0, 0, probeCanvas.width, probeCanvas.height).data;
+      let signature = 2166136261;
+      for (let i = 0; i < pixels.length; i += 28) {
+        signature ^= pixels[i] + (pixels[i + 1] << 1) + (pixels[i + 2] << 2);
+        signature = Math.imul(signature, 16777619) >>> 0;
+      }
+      const now = Date.now();
+      // Skip visually unchanged frames; send a refresh at least every 5 seconds
+      // so clocks/carets and subtle changes do not leave the model stale.
+      if (signature === lastSignature && now - lastSentAt < 5000) return;
+      lastSignature = signature;
+      lastSentAt = now;
+      const encoded = canvas.toDataURL('image/jpeg', 0.58).split(',')[1] || '';
       if (!encoded) return;
       try {
         socket.send(JSON.stringify({realtimeInput: {mediaChunks: [{mimeType: 'image/jpeg', data: encoded}]}}));
@@ -413,7 +438,14 @@ export default function LiveComputerOperator({
     const content = message.serverContent || message.server_content || {};
     if (content.interrupted) liveCallbacksRef.current.onInterruptAudio?.();
     const inputText = message.inputTranscription?.text || message.input_transcription?.text;
-    if (inputText) pushTranscript('user', String(inputText));
+    if (inputText) {
+      const spoken = String(inputText).trim();
+      pushTranscript('user', spoken);
+      if (/^(?:stop|pause|cancel) (?:live|control|controlling|the computer|pc)|^(?:give me control|i(?:'|’)ll take over|let me take over|stop controlling the pc)$/i.test(spoken)) {
+        void stopLive('Live PC control paused by voice');
+        return;
+      }
+    }
     const outputText = message.outputTranscription?.text || message.output_transcription?.text;
     if (outputText) pushTranscript('assistant', String(outputText));
     const modelTurn = content.modelTurn || content.model_turn || {};
@@ -543,6 +575,7 @@ export default function LiveComputerOperator({
       setWorking(false);
       setLiveStatus('Live · listening and watching your shared desktop');
     } catch (error: any) {
+      stoppedRef.current = true;
       const message = String(error?.message || error);
       setProblem(message);
       setLiveStatus('Could not start live mode');
@@ -595,7 +628,22 @@ export default function LiveComputerOperator({
   }, [launch?.id, screenReady, active]);
 
   useEffect(() => {
+    let lastEscapeAt = 0;
+    const emergencyStop = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || !active) return;
+      const now = Date.now();
+      if (now - lastEscapeAt <= 700) {
+        event.preventDefault();
+        event.stopPropagation();
+        lastEscapeAt = 0;
+        void stopLive('Live PC control stopped with Escape × 2');
+      } else {
+        lastEscapeAt = now;
+      }
+    };
+    window.addEventListener('keydown', emergencyStop, true);
     return () => {
+      window.removeEventListener('keydown', emergencyStop, true);
       stoppedRef.current = true;
       if (screenTimerRef.current !== null) window.clearInterval(screenTimerRef.current);
       clearMicrophone();
