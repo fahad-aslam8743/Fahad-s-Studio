@@ -96,6 +96,11 @@ const api = Object.freeze({
     ipcRenderer.on('wake:event', listener);
     return () => ipcRenderer.removeListener('wake:event', listener);
   },
+  onLiveEmergencyStop: (handler: () => void) => {
+    const listener = () => handler();
+    ipcRenderer.on('live:emergency-stop', listener);
+    return () => ipcRenderer.removeListener('live:emergency-stop', listener);
+  },
   onGlobalPtt: (handler: () => void) => {
     const listener = () => handler();
     ipcRenderer.on('jarvis:global-ptt', listener);
