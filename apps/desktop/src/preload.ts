@@ -101,6 +101,11 @@ const api = Object.freeze({
     ipcRenderer.on('live:emergency-stop', listener);
     return () => ipcRenderer.removeListener('live:emergency-stop', listener);
   },
+  onLiveDisplaySelected: (handler: (display: {displayId: string; x: number; y: number; scaleFactor: number; widthDip: number; heightDip: number}) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, payload: {displayId: string; x: number; y: number; scaleFactor: number; widthDip: number; heightDip: number}) => handler(payload);
+    ipcRenderer.on('live:display-selected', listener);
+    return () => ipcRenderer.removeListener('live:display-selected', listener);
+  },
   onGlobalPtt: (handler: () => void) => {
     const listener = () => handler();
     ipcRenderer.on('jarvis:global-ptt', listener);
