@@ -751,11 +751,43 @@ if(url.pathname==='/live/socket'){
  if(!env.GEMINI_API_KEY||!env.APP_TOKEN)return json({error:'Live voice service is not configured'},503,origin);
  const claims=await verifyLiveTicket(env,url.searchParams.get('ticket')||'');
  if(!claims||claims.origin!==origin)return json({error:'Live session ticket is invalid, expired, or belongs to another app origin'},401,origin);
+ let upstreamSocket=null,clientSocket=null,serverSocket=null;
  try{
-  const upstream=await fetch('https://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent',{headers:{Upgrade:'websocket','x-goog-api-key':env.GEMINI_API_KEY}});
+  const upstream=await fetch('https://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent',{
+   headers:{Upgrade:'websocket','x-goog-api-key':env.GEMINI_API_KEY}
+  });
   if(upstream.status!==101||!upstream.webSocket)return json({error:'Gemini Live did not accept the WebSocket connection',status:upstream.status},502,origin);
-  return upstream;
- }catch(error){return json({error:'Could not connect to Gemini Live',detail:safeProviderMessage(error?.message||'Network error')},502,origin);}
+  upstreamSocket=upstream.webSocket;
+  upstreamSocket.accept();
+  const pair=new WebSocketPair();
+  clientSocket=pair[0];
+  serverSocket=pair[1];
+  serverSocket.accept();
+  let closed=false;
+  const closeBoth=(code=1000,reason='Live connection closed')=>{
+   if(closed)return;
+   closed=true;
+   try{serverSocket?.close(code,reason.slice(0,120))}catch{}
+   try{upstreamSocket?.close(code,reason.slice(0,120))}catch{}
+  };
+  serverSocket.addEventListener('message',event=>{
+   if(upstreamSocket?.readyState!==WebSocket.OPEN){closeBoth(1011,'Upstream is not open');return}
+   try{upstreamSocket.send(event.data)}catch{closeBoth(1011,'Could not forward client message')}
+  });
+  upstreamSocket.addEventListener('message',event=>{
+   if(serverSocket?.readyState!==WebSocket.OPEN){closeBoth(1011,'Client is not open');return}
+   try{serverSocket.send(event.data)}catch{closeBoth(1011,'Could not forward model message')}
+  });
+  serverSocket.addEventListener('close',event=>closeBoth(event.code||1000,event.reason||'Desktop disconnected'));
+  upstreamSocket.addEventListener('close',event=>closeBoth(event.code||1000,event.reason||'Gemini disconnected'));
+  serverSocket.addEventListener('error',()=>closeBoth(1011,'Desktop socket error'));
+  upstreamSocket.addEventListener('error',()=>closeBoth(1011,'Gemini socket error'));
+  return new Response(null,{status:101,webSocket:clientSocket});
+ }catch(error){
+  try{serverSocket?.close(1011,'Live proxy setup failed')}catch{}
+  try{upstreamSocket?.close(1011,'Live proxy setup failed')}catch{}
+  return json({error:'Could not connect to Gemini Live',detail:safeProviderMessage(error?.message||'Network error')},502,origin);
+ }
 }const cors={'access-control-allow-origin':origin||'jarvis://studio','access-control-allow-headers':'Authorization, Content-Type','access-control-allow-methods':'GET, POST, PUT, DELETE, OPTIONS','vary':'origin'};if(request.method==='OPTIONS')return new Response(null,{status:204,headers:cors});
 if(url.pathname==='/health'&&url.searchParams.get('check_models')!=='true'){
  return json({ok:true,name:'JARVIS Assistant',backend:'Cloudflare Workers'},200,origin);
