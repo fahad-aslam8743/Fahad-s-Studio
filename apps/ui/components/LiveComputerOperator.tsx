@@ -368,8 +368,9 @@ export default function LiveComputerOperator({
     if (!context || !probe) throw new Error('Desktop image capture is not available.');
     let lastSignature = -1;
     let lastSentAt = 0;
-    const sendFrame = () => {
-      if (socket.readyState !== WebSocket.OPEN || socket.bufferedAmount > 650000 || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
+    let encoding = false;
+    const sendFrame = async () => {
+      if (encoding || socket.readyState !== WebSocket.OPEN || socket.bufferedAmount > 650000 || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
       const originalWidth = video.videoWidth || 1280;
       const originalHeight = video.videoHeight || 720;
       const scale = Math.min(1, 1280 / originalWidth, 800 / originalHeight);
@@ -395,14 +396,24 @@ export default function LiveComputerOperator({
       if (signature === lastSignature && now - lastSentAt < 5000) return;
       lastSignature = signature;
       lastSentAt = now;
-      const encoded = canvas.toDataURL('image/jpeg', 0.58).split(',')[1] || '';
-      if (!encoded) return;
+      encoding = true;
       try {
-        socket.send(JSON.stringify({realtimeInput: {mediaChunks: [{mimeType: 'image/jpeg', data: encoded}]}}));
-      } catch {}
+        // JPEG encoding is asynchronous so a screen refresh never blocks the
+        // React renderer's animation, voice transcript, or approval controls.
+        const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.58));
+        if (!blob || socket.readyState !== WebSocket.OPEN || stoppedRef.current) return;
+        const encoded = toBase64(new Uint8Array(await blob.arrayBuffer()));
+        if (encoded && socket.bufferedAmount < 650000) {
+          socket.send(JSON.stringify({realtimeInput: {mediaChunks: [{mimeType: 'image/jpeg', data: encoded}]}}));
+        }
+      } catch {
+        // Screen observation is best-effort. Keep the voice session responsive.
+      } finally {
+        encoding = false;
+      }
     };
-    sendFrame();
-    screenTimerRef.current = window.setInterval(sendFrame, 1000);
+    void sendFrame();
+    screenTimerRef.current = window.setInterval(() => { void sendFrame(); }, 1000);
   }
 
   async function executeLiveTool(call: any) {
