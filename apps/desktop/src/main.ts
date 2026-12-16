@@ -1,6 +1,6 @@
 import {spawn, spawnSync, type ChildProcessWithoutNullStreams} from 'node:child_process';
 import {autoUpdater} from 'electron-updater';
-import {app,BrowserWindow,ipcMain,protocol,net,session,shell,safeStorage,globalShortcut,Tray,Menu,nativeImage,powerMonitor} from 'electron';
+import {app,BrowserWindow,ipcMain,protocol,net,session,shell,safeStorage,globalShortcut,Tray,Menu,nativeImage,powerMonitor,dialog,desktopCapturer} from 'electron';
 import {attachLocalAgent} from './local-agent';
 import {WakeRestartPolicy, clampWakeThreshold, WAKE_DEFAULT_THRESHOLD} from './wake-supervisor';
 import {attachWhatsApp} from './whatsapp';
@@ -789,7 +789,67 @@ app.whenReady().then(() => {
     });
   }
 
-  session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => cb(permission === 'media'));
+  const isTrustedCaptureOrigin = (value: string) =>
+    dev
+      ? value.startsWith('http://localhost:3001') || value.startsWith('http://127.0.0.1:3001') || value.startsWith('http://localhost:3000')
+      : value === 'irfan://studio';
+  session.defaultSession.setPermissionRequestHandler((webContents, permission, cb) => {
+    const trusted = isTrustedCaptureOrigin(webContents.getURL());
+    if (permission === 'media' || permission === 'display-capture') {
+      cb(trusted);
+      return;
+    }
+    cb(false);
+  });
+
+  // Electron does not provide a Windows system picker for getDisplayMedia.
+  // Use a native dialog and require the user to choose a monitor every time.
+  // Never auto-select a screen and never grant capture to an untrusted frame.
+  session.defaultSession.setDisplayMediaRequestHandler(async (request, callback) => {
+    if (!request.userGesture || !request.videoRequested || !isTrustedCaptureOrigin(request.securityOrigin || '')) {
+      callback(null);
+      return;
+    }
+    try {
+      const sources = await desktopCapturer.getSources({
+        types: ['screen'],
+        thumbnailSize: {width: 0, height: 0}
+      });
+      if (!sources.length) {
+        callback(null);
+        return;
+      }
+      const buttons = sources.map((source, index) =>
+        `Monitor ${index + 1} · ${source.name || 'Display'}`
+      );
+      buttons.push('Cancel');
+      const requester = request.frame?.top?.webContents;
+      const parent = requester
+        ? BrowserWindow.getAllWindows().find(item => !item.isDestroyed() && item.webContents.id === requester.id)
+        : undefined;
+      const options = {
+        type: 'question' as const,
+        title: 'Share your screen with JARVIS?',
+        message: 'Choose the monitor JARVIS may observe.',
+        detail: 'The desktop is sent to Gemini only while Live PC control is active. You can stop sharing at any time.',
+        buttons,
+        defaultId: 0,
+        cancelId: sources.length,
+        noLink: true
+      };
+      const choice = parent
+        ? await dialog.showMessageBox(parent, options)
+        : await dialog.showMessageBox(options);
+      if (choice.response < 0 || choice.response >= sources.length) {
+        callback(null);
+        return;
+      }
+      callback({video: sources[choice.response]});
+    } catch (error) {
+      void diagnosticLog('displayCapture', String((error as Error)?.message || error));
+      callback(null);
+    }
+  });
 
   const credentialsFile = path.join(app.getPath('userData'), 'credentials.enc');
   const encryptionReady = () => safeStorage.isEncryptionAvailable() && (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text');
