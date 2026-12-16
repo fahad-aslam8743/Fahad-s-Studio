@@ -1797,7 +1797,9 @@ export default function Home() {
               getStreamer().stop();
             }}
             onTranscript={(role, content) => {
-              addTelemetry('[LIVE ' + role.toUpperCase() + '] ' + content.slice(0, 80));
+              // Keep raw voice transcripts in the local live panel only; do not
+              // duplicate potentially sensitive speech in general telemetry.
+              addTelemetry('[LIVE ' + role.toUpperCase() + '] transcript received (' + content.length + ' chars)');
             }}
             onTelemetry={addTelemetry}
           />
