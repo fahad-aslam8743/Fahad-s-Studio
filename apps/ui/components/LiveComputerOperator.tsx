@@ -789,8 +789,8 @@ export default function LiveComputerOperator({
   return (
     <section className="rounded-2xl border border-white/10 bg-[#101418] px-4 py-3 shadow-[0_12px_36px_rgba(0,0,0,.18)]">
       <video ref={screenVideoRef} autoPlay muted playsInline className="pointer-events-none fixed -left-[200vw] top-0 h-px w-px opacity-0" />
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-[180px] items-center gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex min-w-[220px] items-center gap-3">
           <div className={'flex h-10 w-10 items-center justify-center rounded-xl border ' + (active ? 'border-emerald-400/30 bg-emerald-400/10 text-emerald-300' : screenReady ? 'border-white/15 bg-white/5 text-white/80' : 'border-white/10 bg-white/[0.03] text-white/45')}>
             <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <rect x="3" y="4" width="18" height="13" rx="2" />
@@ -798,50 +798,52 @@ export default function LiveComputerOperator({
             </svg>
           </div>
           <div className="min-w-0">
-            <div className="text-sm font-semibold tracking-tight text-white">Live PC control</div>
+            <div className="text-sm font-semibold tracking-tight text-white">Hands-free PC mode</div>
             <div className="mt-0.5 text-xs text-white/55">{status}</div>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {!screenReady ? (
             <button type="button" onClick={() => void enableScreenAndControl()} disabled={working || !token} className="rounded-xl bg-white px-3.5 py-2 text-xs font-semibold text-[#11161a] transition hover:bg-white/85 disabled:cursor-not-allowed disabled:opacity-40">
-              Share screen & enable PC control
+              Enable hands-free mode
             </button>
           ) : (
             <>
               {!active ? (
                 <button type="button" onClick={() => void startLiveSession()} disabled={disabled} className="rounded-xl bg-emerald-400 px-3.5 py-2 text-xs font-semibold text-[#07120e] transition hover:bg-emerald-300 disabled:cursor-not-allowed disabled:opacity-40">
-                  Start live
+                  Start talking now
                 </button>
               ) : (
                 <button type="button" onClick={() => void stopLive('Live session stopped by you')} className="rounded-xl border border-rose-400/30 bg-rose-400/10 px-3.5 py-2 text-xs font-semibold text-rose-200 transition hover:bg-rose-400/20">
-                  Stop live
+                  End live session
                 </button>
               )}
               <button type="button" onClick={() => void enableScreenAndControl()} disabled={working} className="rounded-xl border border-white/10 px-3 py-2 text-xs text-white/70 transition hover:bg-white/5 disabled:opacity-40">
-                Stop sharing
+                Disable PC mode
               </button>
             </>
           )}
         </div>
       </div>
+      {!token && <p className="mt-3 text-xs text-amber-200/80">Connect your owner token in Settings to enable live voice and PC control.</p>}
+      {!screenReady && !problem && <p className="mt-3 text-xs leading-relaxed text-white/45">One-time setup: choose a monitor in the Windows prompt. After that, say “Hey Jarvis” from anywhere to start a live conversation.</p>}
       {screenReady && (
         <div className="mt-3 flex items-center gap-2 text-[11px] text-white/50">
           <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-          Screen permission is ready. JARVIS sends frames only while a live session is active.
+          <span className="font-medium text-emerald-200">Ready for “Hey Jarvis”.</span> Say the wake phrase from any app. Your microphone and desktop are sent to Gemini only while a live session is active.
         </div>
       )}
       {active && (
         <div className="mt-3 flex items-center gap-2 border-t border-white/8 pt-3 text-[11px] text-emerald-200/85">
           <span className="inline-flex h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
-          Microphone and shared screen are live · say “stop controlling the PC”, press Esc twice, or use Alt+Shift+J from anywhere.
+          Live now · say “stop controlling the PC”, press Esc twice, or use Alt+Shift+J from anywhere.
         </div>
       )}
       {pendingAction && (
         <div className="mt-3 rounded-xl border border-amber-300/25 bg-amber-300/[0.07] p-3">
           <div className="text-xs font-semibold text-amber-100">Approval required</div>
           <p className="mt-1 text-sm text-white/85">{pendingAction.name.replace(/_/g, ' ')}</p>
-          <p className="mt-1 max-h-16 overflow-auto break-all text-[11px] text-white/45">{JSON.stringify(pendingAction.args)}</p>
+          <p className="mt-1 text-[11px] leading-relaxed text-white/50">Review the target on your desktop before approving. JARVIS will execute this action once and then return to listening.</p>
           <div className="mt-3 flex items-center justify-end gap-2">
             <button type="button" onClick={() => void approvePending(false)} disabled={working} className="rounded-lg border border-white/15 px-3 py-2 text-xs text-white/75 disabled:opacity-40">Decline</button>
             <button type="button" onClick={() => void approvePending(true)} disabled={working} className="rounded-lg bg-amber-300 px-3 py-2 text-xs font-semibold text-[#1a1405] disabled:opacity-40">Approve once</button>
