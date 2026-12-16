@@ -167,6 +167,7 @@ def main():
                          audioBase64=audio_base64, sampleRate=16000,
                          channels=1, durationMs=round(len(buffered) * 1000 / 16000))
                     handoff_frames.clear()
+                    preroll.clear()
                 return
             preroll.append(pcm.copy())
             scores = model.predict(pcm)
