@@ -1,6 +1,6 @@
 import {spawn, spawnSync, type ChildProcessWithoutNullStreams} from 'node:child_process';
 import {autoUpdater} from 'electron-updater';
-import {app,BrowserWindow,ipcMain,protocol,net,session,shell,safeStorage,globalShortcut,Tray,Menu,nativeImage,powerMonitor,dialog,desktopCapturer} from 'electron';
+import {app,BrowserWindow,ipcMain,protocol,net,session,shell,safeStorage,globalShortcut,Tray,Menu,nativeImage,powerMonitor,dialog,desktopCapturer,screen} from 'electron';
 import {attachLocalAgent} from './local-agent';
 import {WakeRestartPolicy, clampWakeThreshold, WAKE_DEFAULT_THRESHOLD} from './wake-supervisor';
 import {attachWhatsApp} from './whatsapp';
@@ -843,7 +843,33 @@ app.whenReady().then(() => {
         callback(null as any);
         return;
       }
-      callback({video: sources[choice.response]});
+      const selectedSource = sources[choice.response];
+      const selectedDisplay = screen.getAllDisplays().find(display => String(display.id) === String(selectedSource.display_id));
+      if (!selectedDisplay) {
+        void dialog.showMessageBox({
+          type: 'warning',
+          title: 'Monitor mapping unavailable',
+          message: 'JARVIS could not map the selected monitor to Windows coordinates.',
+          detail: 'Please retry and select a monitor again.'
+        });
+        callback(null as any);
+        return;
+      }
+      const physicalOrigin = process.platform === 'win32'
+        ? screen.dipToScreenPoint({x: selectedDisplay.bounds.x, y: selectedDisplay.bounds.y})
+        : {x: selectedDisplay.bounds.x, y: selectedDisplay.bounds.y};
+      const selectedWindow = BrowserWindow.getAllWindows().find(item =>
+        !item.isDestroyed() && isTrustedCaptureOrigin(item.webContents.getURL())
+      );
+      selectedWindow?.webContents.send('live:display-selected', {
+        displayId: String(selectedDisplay.id),
+        x: Math.round(physicalOrigin.x),
+        y: Math.round(physicalOrigin.y),
+        scaleFactor: selectedDisplay.scaleFactor,
+        widthDip: selectedDisplay.bounds.width,
+        heightDip: selectedDisplay.bounds.height
+      });
+      callback({video: selectedSource});
     } catch (error) {
       void diagnosticLog('displayCapture', String((error as Error)?.message || error));
       callback(null as any);
