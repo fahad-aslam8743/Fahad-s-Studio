@@ -98,6 +98,8 @@ export default function LiveComputerOperator({
   const [status, setStatus] = useState('PC control off');
   const [problem, setProblem] = useState('');
   const [transcript, setTranscript] = useState<Array<{role: string; text: string}>>([]);
+  const transcriptRef = useRef<Array<{role: 'user' | 'assistant'; text: string}>>([]);
+  const activeToolCallRef = useRef(false);
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
   const screenStreamRef = useRef<MediaStream | null>(null);
   const screenVideoRef = useRef<HTMLVideoElement | null>(null);
@@ -162,6 +164,7 @@ export default function LiveComputerOperator({
   function pushTranscript(role: 'user' | 'assistant', text: string) {
     const clean = String(text || '').trim();
     if (!clean) return;
+    transcriptRef.current = [...transcriptRef.current.slice(-23), {role, text: clean.slice(-1600)}];
     setTranscript(previous => [...previous.slice(-5), {role, text: clean.slice(-800)}]);
     liveCallbacksRef.current.onTranscript?.(role, clean);
   }
@@ -376,8 +379,14 @@ export default function LiveComputerOperator({
     const callId = String(call?.id || '');
     const functionName = String(call?.name || '');
     const args = call?.args && typeof call.args === 'object' ? call.args : {};
+    if (activeToolCallRef.current || pendingResponseRef.current) {
+      sendToolResponse(callId, functionName, {status: 'error', retryable: false, message: 'Another computer action is already awaiting completion or approval.'});
+      return;
+    }
+    activeToolCallRef.current = true;
     if (!callId || functionName !== 'computer_action') {
-      if (callId) sendToolResponse(callId, functionName, {status: 'error', message: 'Unsupported function call.'});
+      if (callId) sendToolResponse(callId, functionName, {status: 'error', retryable: false, message: 'Unsupported function call.'});
+      activeToolCallRef.current = false;
       return;
     }
     const toolName = String(args.name || '');
@@ -387,18 +396,21 @@ export default function LiveComputerOperator({
       toolArgs = typeof raw === 'string' ? JSON.parse(raw) : raw;
       if (!toolArgs || typeof toolArgs !== 'object' || Array.isArray(toolArgs)) throw new Error('Tool arguments must be a JSON object.');
     } catch (error: any) {
-      sendToolResponse(callId, functionName, {status: 'error', message: String(error?.message || 'Invalid arguments')});
+      sendToolResponse(callId, functionName, {status: 'error', retryable: false, message: String(error?.message || 'Invalid arguments')});
+      activeToolCallRef.current = false;
       return;
     }
     const catalog = catalogRef.current;
     const tool = catalog.find(item => item.name === toolName);
     if (!tool || tool.risk === 'BLOCKED' || ['computer_screen', 'screenshot', 'clipboard_read', 'clipboard_write'].includes(toolName)) {
-      sendToolResponse(callId, functionName, {status: 'blocked', message: 'That local tool is not available in live mode.'});
+      sendToolResponse(callId, functionName, {status: 'blocked', retryable: false, message: 'That local tool is not available in live mode.'});
+      activeToolCallRef.current = false;
       return;
     }
     const bridge = (window as any).jarvis || (window as any).irfan;
     if (!bridge?.proposeLive || !grantRef.current) {
-      sendToolResponse(callId, functionName, {status: 'error', message: 'Live PC control is no longer authorized.'});
+      sendToolResponse(callId, functionName, {status: 'error', retryable: false, message: 'Live PC control is no longer authorized.'});
+      activeToolCallRef.current = false;
       return;
     }
     setWorking(true);
@@ -416,6 +428,7 @@ export default function LiveComputerOperator({
         };
         pendingResponseRef.current = pending;
         setPendingAction(pending);
+        // Keep the serialized tool gate locked until the user approves or declines.
         setWorking(false);
         setLiveStatus('Waiting for your approval');
         return;
@@ -425,10 +438,12 @@ export default function LiveComputerOperator({
       } else {
         sendToolResponse(callId, functionName, {status: 'success', result: compactToolResult(proposal?.result ?? proposal)});
       }
+      activeToolCallRef.current = false;
       setWorking(false);
       setLiveStatus('Live and listening');
     } catch (error: any) {
-      sendToolResponse(callId, functionName, {status: 'error', message: String(error?.message || error)});
+      sendToolResponse(callId, functionName, {status: 'error', retryable: false, message: String(error?.message || error)});
+      activeToolCallRef.current = false;
       setWorking(false);
       setProblem(String(error?.message || error));
       setLiveStatus('Action failed');
@@ -499,8 +514,18 @@ export default function LiveComputerOperator({
     }
     if (content.turnComplete || content.turn_complete) liveCallbacksRef.current.onAudioEnd?.();
     const calls = message.toolCall?.functionCalls || message.tool_call?.function_calls;
-    if (Array.isArray(calls)) {
-      for (const call of calls) void executeLiveTool(call);
+    if (Array.isArray(calls) && calls.length > 0) {
+      if (calls.length !== 1 || activeToolCallRef.current || pendingResponseRef.current) {
+        for (const call of calls) {
+          sendToolResponse(String(call?.id || ''), String(call?.name || ''), {
+            status: 'error',
+            retryable: false,
+            message: 'Only one computer action can run at a time. Inspect the latest result and request one action in the next turn.'
+          });
+        }
+      } else {
+        void executeLiveTool(calls[0]);
+      }
     }
     const resume = message.sessionResumptionUpdate || message.session_resumption_update;
     if (resume) {
@@ -628,7 +653,15 @@ export default function LiveComputerOperator({
       reconnectingRef.current = false;
       if (preRollAudio) {
         sendSocket({realtimeInput: {mediaChunks: [{mimeType: 'audio/pcm;rate=16000', data: preRollAudio}]}});
-      } else {
+      } else if (reconnect && transcriptRef.current.length > 0 && !sessionResumableRef.current) {
+        // If Gemini did not issue a usable resumption handle, restore the recent
+        // spoken context without sending a fake wake greeting.
+        const turns = transcriptRef.current.map(item => ({
+          role: item.role === 'assistant' ? 'model' : 'user',
+          parts: [{text: item.text}]
+        }));
+        sendSocket({clientContent: {turns, turnComplete: true}});
+      } else if (!reconnect) {
         sendSocket({clientContent: {turns: [{role: 'user', parts: [{text: 'The user has just woken you. Briefly acknowledge in their language and listen continuously for their request.'}]}], turnComplete: true}});
       }
       await startMicrophone(socket);
@@ -636,9 +669,29 @@ export default function LiveComputerOperator({
       setWorking(false);
       setLiveStatus('Live · listening and watching your shared desktop');
     } catch (error: any) {
-      stoppedRef.current = true;
       const message = String(error?.message || error);
       setProblem(message);
+      if (reconnect && !stoppedRef.current) {
+        // Keep consent and screen sharing alive while retrying a recoverable
+        // connection/setup failure. Do not leave the UI falsely marked active.
+        clearMicrophone();
+        if (screenTimerRef.current !== null) window.clearInterval(screenTimerRef.current);
+        screenTimerRef.current = null;
+        const failedSocket = socketRef.current;
+        socketRef.current = null;
+        if (failedSocket) {
+          failedSocket.onclose = null;
+          failedSocket.onerror = null;
+          failedSocket.onmessage = null;
+          try { failedSocket.close(); } catch {}
+        }
+        setActive(true);
+        setWorking(false);
+        reconnectingRef.current = false;
+        scheduleReconnect('Reconnect attempt failed');
+        return;
+      }
+      stoppedRef.current = true;
       setLiveStatus('Could not start live mode');
       clearMicrophone();
       if (screenTimerRef.current !== null) window.clearInterval(screenTimerRef.current);
@@ -669,11 +722,13 @@ export default function LiveComputerOperator({
         sendToolResponse(pending.callId, pending.functionName, {status: 'success', result: compactToolResult(decision.result)});
         setLiveStatus('Approved action completed · listening');
       } else {
-        sendToolResponse(pending.callId, pending.functionName, {status: 'rejected', message: 'The user declined this action. Do not retry or attempt an alternative submission.'});
+        sendToolResponse(pending.callId, pending.functionName, {status: 'rejected', retryable: false, message: 'The user declined this action. Do not retry or attempt an alternative submission.'});
         setLiveStatus('Action declined · listening');
       }
+      activeToolCallRef.current = false;
     } catch (error: any) {
-      sendToolResponse(pending.callId, pending.functionName, {status: 'error', message: String(error?.message || error)});
+      sendToolResponse(pending.callId, pending.functionName, {status: 'error', retryable: false, message: String(error?.message || error)});
+      activeToolCallRef.current = false;
       pendingResponseRef.current = null;
       setPendingAction(null);
       setProblem(String(error?.message || error));
