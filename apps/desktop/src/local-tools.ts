@@ -139,7 +139,7 @@ const descriptions: Record<Name, string> = {
   browser_press: 'Press a standard keyboard key in the active browser page',
   browser_scroll: 'Scroll the active webpage up, down, left, or right',
   computer_screen: 'Capture a compressed desktop screenshot for visual computer-use reasoning; screenshot sharing requires user approval',
-  computer_mouse: 'Move the Windows pointer, click, double-click, right-click, or scroll at screen coordinates; clicks require approval',
+  computer_mouse: 'Move the Windows pointer, click, double-click, right-click, or scroll at the selected monitor coordinates during an explicitly enabled live-control session',
   computer_keyboard: 'Press a supported Windows keyboard key or shortcut in the foreground application',
   browser_nav: 'Navigate active browser session (back, forward, reload, new_tab, close_tab)',
   whatsapp_open: 'Open or switch to WhatsApp Web tab in browser without reloading',
