@@ -54,6 +54,15 @@ function needsActionConfirmation(name: Name, args: any): boolean {
 }
 
 const videoPending = new Map<string, {kind: 'render' | 'install'; args: unknown; sourceId: number; expires: number}>();
+type LiveControlGrant = {ticket: string; expires: number};
+const liveControlGrants = new Map<number, LiveControlGrant>();
+function needsLiveActionConfirmation(name: Name, args: any): boolean {
+  // A user explicitly enables live PC control for this short session.
+  // Routine pointer movement/clicks become usable without repeated prompts.
+  // Semantic browser/UI button labels and risky keyboard submits still stop for approval.
+  if (name === 'computer_mouse') return false;
+  return needsActionConfirmation(name, args);
+}
 
 async function log(name: string, args: unknown, outcome: string, result: unknown) {
   const dir = app.getPath('userData');
@@ -212,6 +221,19 @@ export function attachLocalAgent() {
     }
   });
 
+  // Live PC control is granted only by an explicit in-app user action and is short-lived.
+  registerIpcHandler('live:grant', (event) => {
+    if (process.platform !== 'win32') throw Error('Live PC control is currently supported only by the Windows desktop client.');
+    const ticket = randomUUID();
+    liveControlGrants.set(event.sender.id, {ticket, expires: Date.now() + 20 * 60 * 1000});
+    return {ticket, expiresInSeconds: 1200};
+  });
+
+  registerIpcHandler('live:revoke', (event) => {
+    liveControlGrants.delete(event.sender.id);
+    return {revoked: true};
+  });
+
   // Native Tools Dispatcher
   registerIpcHandler('local:list-tools', () =>
     definitions.map(x => ({
@@ -222,6 +244,30 @@ export function attachLocalAgent() {
       inputSchema: x.inputSchema
     }))
   );
+
+  registerIpcHandler('local:propose-live', async (event, input: {grant: string; name: Name; args: unknown}) => {
+    const grant = liveControlGrants.get(event.sender.id);
+    if (!grant || grant.ticket !== input?.grant || grant.expires <= Date.now()) {
+      liveControlGrants.delete(event.sender.id);
+      throw Error('Live PC control permission expired. Enable live control again.');
+    }
+    const d = definitions.find(x => x.name === input?.name);
+    if (!d) throw Error('Unknown live computer tool');
+    const args = specs[input.name].parse(input.args);
+    const configured = effectiveRisk(input.name);
+    if (configured === 'BLOCKED') {
+      await log(input.name, args, 'blocked', null);
+      return {status: 'blocked', reason: 'This action is disabled by the local safety policy.'};
+    }
+    const actionNeedsApproval = needsLiveActionConfirmation(input.name, args);
+    if (configured === 'CONFIRM' || actionNeedsApproval) {
+      const id = randomUUID();
+      pending.set(id, {name: input.name, args, sourceId: event.sender.id, expires: Date.now() + 60000});
+      await log(input.name, args, 'pending', null);
+      return {status: 'confirmation_required', id, tool: input.name, args, expiresInSeconds: 60};
+    }
+    return {status: 'completed', result: await act(input.name, args)};
+  });
 
   registerIpcHandler('local:propose', async (event, input: {name: Name; args: unknown}) => {
     const d = definitions.find(x => x.name === input?.name);
