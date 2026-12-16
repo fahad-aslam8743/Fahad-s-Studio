@@ -1,5 +1,7 @@
 'use client';
 
+import {mapScreenshotPointToScreen} from '../lib/screen-coordinates.ts';
+
 import {useEffect, useRef, useState} from 'react';
 
 type Props = {
@@ -428,13 +430,17 @@ export default function LiveComputerOperator({
         const display = displayOriginRef.current;
         const frame = lastFrameSizeRef.current;
         if (!display || !frame) throw new Error('JARVIS has not mapped the selected monitor yet. Stop and share the screen again.');
-        const x = Number(point.x), y = Number(point.y);
-        if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0 || x >= frame.width || y >= frame.height) {
-          throw new Error('Mouse coordinates must be inside the latest shared screenshot.');
-        }
-        const nativeX = display.x + Math.round(x * frame.sourceWidth / frame.width);
-        const nativeY = display.y + Math.round(y * frame.sourceHeight / frame.height);
-        toolArgs = {...point, x: nativeX, y: nativeY};
+        const nativePoint = mapScreenshotPointToScreen({
+          x: Number(point.x),
+          y: Number(point.y),
+          frameWidth: frame.width,
+          frameHeight: frame.height,
+          sourceWidth: frame.sourceWidth,
+          sourceHeight: frame.sourceHeight,
+          originX: display.x,
+          originY: display.y
+        });
+        toolArgs = {...point, ...nativePoint};
       }
     } catch (error: any) {
       sendToolResponse(callId, functionName, {status: 'error', retryable: false, message: String(error?.message || 'Invalid arguments')});
