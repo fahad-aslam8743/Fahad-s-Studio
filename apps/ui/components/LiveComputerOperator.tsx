@@ -100,6 +100,7 @@ export default function LiveComputerOperator({
   const [working, setWorking] = useState(false);
   const [status, setStatus] = useState('PC control off');
   const [problem, setProblem] = useState('');
+  const [emergencyShortcut, setEmergencyShortcut] = useState('Alt+Shift+J');
   const [transcript, setTranscript] = useState<Array<{role: string; text: string}>>([]);
   const transcriptRef = useRef<Array<{role: 'user' | 'assistant'; text: string}>>([]);
   const activeToolCallRef = useRef(false);
@@ -289,6 +290,7 @@ export default function LiveComputerOperator({
         void stopLive('Desktop sharing ended', false);
       }, {once: true});
       grantRef.current = grant.ticket;
+      setEmergencyShortcut(String(grant.emergencyStopShortcut || 'Use Stop live button'));
       setScreenReady(true);
       setLiveStatus('Desktop ready · screen is not sent while idle');
     } catch (error: any) {
@@ -552,7 +554,7 @@ export default function LiveComputerOperator({
     if (inputText) {
       const spoken = String(inputText).trim();
       pushTranscript('user', spoken);
-      if (/^(?:stop|pause|cancel) (?:live|control|controlling|the computer|pc)|^(?:give me control|i(?:'|’)ll take over|let me take over|stop controlling the pc)$/i.test(spoken)) {
+      if (/^(?:stop|pause|cancel)(?:\\b|$)|^(?:stop|pause|cancel) (?:live|control|controlling|the computer|pc)|^(?:give me control|i(?:'|’)ll take over|let me take over|stop controlling the pc)$/i.test(spoken)) {
         void stopLive('Live PC control paused by voice');
         return;
       }
@@ -894,7 +896,7 @@ export default function LiveComputerOperator({
       {active && (
         <div className="mt-3 flex items-center gap-2 border-t border-white/8 pt-3 text-[11px] text-emerald-200/85">
           <span className="inline-flex h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
-          Live now · say “stop controlling the PC”, press Esc twice, or use Alt+Shift+J from anywhere.
+          Live now · say “stop controlling the PC”, press Esc twice, or use {emergencyShortcut} from anywhere.
         </div>
       )}
       {pendingAction && (
