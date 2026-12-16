@@ -173,11 +173,11 @@ def main():
             scores = model.predict(pcm)
             score = float(scores.get(model_name, 0.0))
             if gate.update(score, time.monotonic()):
-                # Snapshot the local pre-roll and capture about 1.28 seconds after
+                # Snapshot the local pre-roll and capture about 2.56 seconds after
                 # detection, giving the user time to speak the actual command.
                 handoff_frames.clear()
                 handoff_frames.extend(tuple(preroll))
-                handoff_remaining = 16
+                handoff_remaining = 32
                 handoff_score = round(score, 3)
                 gate.reset()
 
