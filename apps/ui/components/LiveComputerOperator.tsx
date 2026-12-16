@@ -630,6 +630,14 @@ export default function LiveComputerOperator({
   }, [launch?.id, screenReady, active]);
 
   useEffect(() => {
+    const bridge = (window as any).jarvis || (window as any).irfan;
+    const unsubscribe = bridge?.onLiveEmergencyStop?.(() => {
+      void stopLive('Emergency stop · PC control revoked', false);
+    });
+    return () => { try { unsubscribe?.(); } catch {} };
+  }, []);
+
+  useEffect(() => {
     let lastEscapeAt = 0;
     const emergencyStop = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || !activeRef.current) return;
@@ -706,7 +714,7 @@ export default function LiveComputerOperator({
       {active && (
         <div className="mt-3 flex items-center gap-2 border-t border-white/8 pt-3 text-[11px] text-emerald-200/85">
           <span className="inline-flex h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
-          Microphone and shared screen are live · say “stop” or press Stop live to end control.
+          Microphone and shared screen are live · say “stop controlling the PC”, press Esc twice, or use Alt+Shift+J from anywhere.
         </div>
       )}
       {pendingAction && (
