@@ -553,7 +553,7 @@ export default function LiveComputerOperator({
       catalogRef.current = (Array.isArray(tools) ? tools : [])
         .filter((item: ToolItem) => item && typeof item.name === 'string' && item.risk !== 'BLOCKED')
         .filter((item: ToolItem) => !['computer_screen', 'screenshot', 'clipboard_read', 'clipboard_write'].includes(item.name));
-      const instructions = LIVE_SYSTEM_RULES.join('\n') + '\n\nAPPROVED LOCAL TOOLS:\n' +
+      const instructions = LIVE_SYSTEM_RULES + '\n\nAPPROVED LOCAL TOOLS:\n' +
         catalogRef.current.map(item => '- ' + item.name + ': ' + String(item.description || '').slice(0, 240) + ' [policy: ' + String(item.risk || 'SAFE') + ']').join('\n');
       const base = apiUrl.replace(/\/+$/, '');
       const response = await fetch(base + '/live/session', {
