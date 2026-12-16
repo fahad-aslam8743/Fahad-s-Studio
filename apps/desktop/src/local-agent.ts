@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {appendFile, mkdir, readFile, writeFile} from 'node:fs/promises';
 import path from 'node:path';
-import {app, BrowserWindow} from 'electron';
+import {app, BrowserWindow, globalShortcut} from 'electron';
 import {definitions, runNative, specs, type Name} from './local-tools';
 import {registerIpcHandler} from './ipc-security';
 import {
@@ -56,6 +56,23 @@ function needsActionConfirmation(name: Name, args: any): boolean {
 const videoPending = new Map<string, {kind: 'render' | 'install'; args: unknown; sourceId: number; expires: number}>();
 type LiveControlGrant = {ticket: string; expires: number};
 const liveControlGrants = new Map<number, LiveControlGrant>();
+const liveEmergencyShortcut = 'Alt+Shift+J';
+let liveEmergencyShortcutRegistered = false;
+function registerLiveEmergencyShortcut() {
+  if (liveEmergencyShortcutRegistered || !app.isReady()) return;
+  if (globalShortcut.isRegistered(liveEmergencyShortcut)) return;
+  liveEmergencyShortcutRegistered = globalShortcut.register(liveEmergencyShortcut, () => {
+    liveControlGrants.clear();
+    for (const [id, item] of pending) {
+      pending.delete(id);
+      void log(item.name, item.args, 'cancelled_by_emergency_stop', null);
+    }
+    for (const window of BrowserWindow.getAllWindows()) {
+      if (!window.isDestroyed()) window.webContents.send('live:emergency-stop');
+    }
+  });
+}
+
 function needsLiveActionConfirmation(name: Name, args: any): boolean {
   // A user explicitly enables live PC control for this short session.
   // Routine pointer movement/clicks become usable without repeated prompts.
@@ -108,6 +125,12 @@ async function act(name: Name, args: unknown) {
 
 export function attachLocalAgent() {
   void loadPolicies();
+  if (app.isReady()) registerLiveEmergencyShortcut();
+  else void app.whenReady().then(registerLiveEmergencyShortcut);
+  app.once('will-quit', () => {
+    if (liveEmergencyShortcutRegistered) globalShortcut.unregister(liveEmergencyShortcut);
+    liveEmergencyShortcutRegistered = false;
+  });
 
   registerIpcHandler('local:policies', () =>
     definitions.map(d => ({name: d.name, risk: effectiveRisk(d.name), minimum: d.risk}))
