@@ -17,7 +17,9 @@ type NativeWakeBridge = {
 
 function nativeThreshold(sensitivity: number): number {
   const value = Math.min(0.9, Math.max(0.1, sensitivity));
-  return Math.max(0.45, Math.min(0.95, 0.85 - ((value - 0.1) / 0.8) * 0.4));
+  // Keep the default sensitivity usable in ordinary rooms while retaining a
+  // higher threshold at the low-sensitivity end to avoid casual false wakes.
+  return Math.max(0.45, Math.min(0.95, 0.8 - ((value - 0.1) / 0.8) * 0.5));
 }
 
 export default function WakeWord({
@@ -26,7 +28,9 @@ export default function WakeWord({
   currentPhrase = 'Hey Jarvis',
   onPhraseChange,
   paused = false,
-  lastAssistantUtterance = ''
+  lastAssistantUtterance = '',
+  liveReady = false,
+  onLiveWake
 }: {
   onCommand: (command: string) => void;
   onCommandAudio?: (blob: Blob) => void;
@@ -36,6 +40,8 @@ export default function WakeWord({
   onPhraseChange?: (phrase: string) => void;
   paused?: boolean;
   lastAssistantUtterance?: string;
+  liveReady?: boolean;
+  onLiveWake?: (event: any) => void;
 }) {
   const [state, setState] = useState<WakeState>('initializing');
   const [problem, setProblem] = useState('');
@@ -46,6 +52,10 @@ export default function WakeWord({
   const nativeRef = useRef<NativeWakeBridge | null>(null);
   const greetingRef = useRef(onGreeting);
   const audioHandlerRef = useRef(onCommandAudio);
+  const liveWakeRef = useRef(onLiveWake);
+  const liveReadyRef = useRef(liveReady);
+  const liveStartingRef = useRef(false);
+  const liveWakeWatchdogRef = useRef<number | null>(null);
   const pausedRef = useRef(paused);
   const mutedRef = useRef(muted);
   const capturingRef = useRef(false);
@@ -59,6 +69,8 @@ export default function WakeWord({
 
   greetingRef.current = onGreeting;
   audioHandlerRef.current = onCommandAudio;
+  liveWakeRef.current = onLiveWake;
+  liveReadyRef.current = liveReady;
   pausedRef.current = paused;
   mutedRef.current = muted;
 
@@ -195,8 +207,32 @@ export default function WakeWord({
         setProblem('');
         setState(pausedRef.current || mutedRef.current ? 'suspended' : 'listening');
       } else if (event.event === 'wake') {
-        if (pausedRef.current || mutedRef.current || capturingRef.current) return;
+        if (pausedRef.current || mutedRef.current || capturingRef.current || liveStartingRef.current) return;
         void bridge.wakePause?.();
+        if (liveReadyRef.current && liveWakeRef.current) {
+          // Preserve the local wake detector's PCM pre-roll. A live session can
+          // hear the tail of "Hey Jarvis, ..." instead of waiting for another turn.
+          liveStartingRef.current = true;
+          setState('suspended');
+          try {
+            liveWakeRef.current(event);
+          } catch (error: any) {
+            setProblem(String(error?.message || error));
+            liveStartingRef.current = false;
+          }
+          if (liveWakeWatchdogRef.current !== null) window.clearTimeout(liveWakeWatchdogRef.current);
+          // A failed launch must not leave the local detector paused forever.
+          // A successful launch flips paused through liveActive before this fires.
+          liveWakeWatchdogRef.current = window.setTimeout(() => {
+            liveWakeWatchdogRef.current = null;
+            liveStartingRef.current = false;
+            if (!pausedRef.current && !mutedRef.current && !capturingRef.current) {
+              setState('listening');
+              void nativeRef.current?.wakeResume?.();
+            }
+          }, 12000);
+          return;
+        }
         greetingRef.current(() => void startCommandCapture(), {immediate: false});
       } else if (event.event === 'paused') {
         setState('suspended');
@@ -239,6 +275,9 @@ export default function WakeWord({
     return () => {
       active = false;
       unsubscribe?.();
+      if (liveWakeWatchdogRef.current !== null) window.clearTimeout(liveWakeWatchdogRef.current);
+      liveWakeWatchdogRef.current = null;
+      liveStartingRef.current = false;
       stopCaptureRef.current();
       void bridge.wakeStop?.();
       nativeRef.current = null;
@@ -249,6 +288,16 @@ export default function WakeWord({
     const bridge = nativeRef.current;
     if (!bridge || capturingRef.current) return;
     if (paused || muted) {
+      // Live mode has taken ownership of the microphone; keep local detection paused.
+      if (liveStartingRef.current) {
+        liveStartingRef.current = false;
+        if (liveWakeWatchdogRef.current !== null) window.clearTimeout(liveWakeWatchdogRef.current);
+        liveWakeWatchdogRef.current = null;
+      }
+      setState('suspended');
+      void bridge.wakePause?.();
+    } else if (liveStartingRef.current) {
+      // Do not let the state update to suspended undo wakePause while Gemini connects.
       setState('suspended');
       void bridge.wakePause?.();
     } else if (state !== 'disabled' && state !== 'unavailable' && state !== 'initializing') {
