@@ -193,13 +193,17 @@ export default function WakeWord({
 
     nativeRef.current = bridge;
     let active = true;
+    let initialSensitivity = sensitivity;
     try {
       const saved = localStorage.getItem('jarvis_wake_sensitivity');
       if (saved) {
         const value = Number(saved);
-        if (Number.isFinite(value)) setSensitivity(Math.min(0.9, Math.max(0.1, value)));
+        if (Number.isFinite(value)) initialSensitivity = Math.min(0.9, Math.max(0.1, value));
       }
     } catch {}
+    setSensitivity(initialSensitivity);
+    // Persisted sensitivity is applied before the service starts (or resumes).
+    void bridge.wakeSetThreshold?.(nativeThreshold(initialSensitivity));
 
     const unsubscribe = bridge.onWakeEvent(event => {
       if (!active || !event) return;
@@ -258,7 +262,7 @@ export default function WakeWord({
           setState(status.running ? (pausedRef.current || mutedRef.current ? 'suspended' : 'listening') : 'initializing');
           return;
         }
-        const result = await bridge.wakeStart?.({threshold: nativeThreshold(sensitivity)});
+        const result = await bridge.wakeStart?.({threshold: nativeThreshold(initialSensitivity)});
         if (!active) return;
         if (!result?.success) {
           setState('unavailable');
