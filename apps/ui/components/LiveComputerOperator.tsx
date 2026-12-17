@@ -366,7 +366,7 @@ export default function LiveComputerOperator({
     }
     const processorSource = [
       'class JarvisLiveCapture extends AudioWorkletProcessor {',
-      '  constructor(){ super(); this.buffer = new Float32Array(1600); this.offset = 0; }',
+      '  constructor(){ super(); this.chunkSize = Math.max(1600, Math.round(sampleRate / 10)); this.buffer = new Float32Array(this.chunkSize); this.offset = 0; }',
       '  process(inputs){',
       '    const channel = inputs[0] && inputs[0][0];',
       '    if (!channel) return true;',
@@ -376,7 +376,7 @@ export default function LiveComputerOperator({
       '      this.buffer.set(channel.subarray(sourceOffset, sourceOffset + count), this.offset);',
       '      this.offset += count; sourceOffset += count;',
       '      if (this.offset >= this.buffer.length) {',
-      '        const block = this.buffer; this.buffer = new Float32Array(1600); this.offset = 0;',
+      '        const block = this.buffer; this.buffer = new Float32Array(this.chunkSize); this.offset = 0;',
       '        this.port.postMessage(block, [block.buffer]);',
       '      }',
       '    }',
