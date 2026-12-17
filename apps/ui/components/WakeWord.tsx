@@ -53,6 +53,7 @@ export default function WakeWord({
   const liveWakeRef = useRef(onLiveWake);
   const liveReadyRef = useRef(liveReady);
   const liveStartingRef = useRef(false);
+  const liveWakeWatchdogRef = useRef<number | null>(null);
   const pausedRef = useRef(paused);
   const mutedRef = useRef(muted);
   const capturingRef = useRef(false);
@@ -215,9 +216,19 @@ export default function WakeWord({
             liveWakeRef.current(event);
           } catch (error: any) {
             setProblem(String(error?.message || error));
-          } finally {
-            window.setTimeout(() => { liveStartingRef.current = false; }, 5000);
+            liveStartingRef.current = false;
           }
+          if (liveWakeWatchdogRef.current !== null) window.clearTimeout(liveWakeWatchdogRef.current);
+          // A failed launch must not leave the local detector paused forever.
+          // A successful launch flips paused through liveActive before this fires.
+          liveWakeWatchdogRef.current = window.setTimeout(() => {
+            liveWakeWatchdogRef.current = null;
+            liveStartingRef.current = false;
+            if (!pausedRef.current && !mutedRef.current && !capturingRef.current) {
+              setState('listening');
+              void nativeRef.current?.wakeResume?.();
+            }
+          }, 12000);
           return;
         }
         greetingRef.current(() => void startCommandCapture(), {immediate: false});
@@ -262,6 +273,9 @@ export default function WakeWord({
     return () => {
       active = false;
       unsubscribe?.();
+      if (liveWakeWatchdogRef.current !== null) window.clearTimeout(liveWakeWatchdogRef.current);
+      liveWakeWatchdogRef.current = null;
+      liveStartingRef.current = false;
       stopCaptureRef.current();
       void bridge.wakeStop?.();
       nativeRef.current = null;
@@ -272,6 +286,16 @@ export default function WakeWord({
     const bridge = nativeRef.current;
     if (!bridge || capturingRef.current) return;
     if (paused || muted) {
+      // Live mode has taken ownership of the microphone; keep local detection paused.
+      if (liveStartingRef.current) {
+        liveStartingRef.current = false;
+        if (liveWakeWatchdogRef.current !== null) window.clearTimeout(liveWakeWatchdogRef.current);
+        liveWakeWatchdogRef.current = null;
+      }
+      setState('suspended');
+      void bridge.wakePause?.();
+    } else if (liveStartingRef.current) {
+      // Do not let the state update to suspended undo wakePause while Gemini connects.
       setState('suspended');
       void bridge.wakePause?.();
     } else if (state !== 'disabled' && state !== 'unavailable' && state !== 'initializing') {
