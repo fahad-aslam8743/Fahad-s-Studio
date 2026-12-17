@@ -212,6 +212,10 @@ export default function LiveComputerOperator({
   async function stopLive(reason = 'Live session stopped', keepScreen = true) {
     stoppedRef.current = true;
     sessionGenerationRef.current += 1;
+    const rejectSetup = setupRejectRef.current;
+    setupRejectRef.current = null;
+    setupResolveRef.current = null;
+    rejectSetup?.(new Error('The live session was stopped.'));
     startingRef.current = false;
     reconnectingRef.current = false;
     reconnectAttemptsRef.current = 0;
@@ -596,6 +600,20 @@ export default function LiveComputerOperator({
     } catch {
       return;
     }
+    if (message.error) {
+      const detail = message.error?.message || message.error?.status || message.error?.code || 'Gemini Live returned an error.';
+      const failure = new Error(String(detail));
+      const rejectSetup = setupRejectRef.current;
+      if (rejectSetup) {
+        setupRejectRef.current = null;
+        setupResolveRef.current = null;
+        rejectSetup(failure);
+      } else {
+        setProblem(failure.message);
+        if (activeRef.current) scheduleReconnect('Gemini Live returned an error');
+      }
+      return;
+    }
     if (message.setupComplete || message.setup_complete) {
       setupResolveRef.current?.();
       setupResolveRef.current = null;
@@ -608,7 +626,7 @@ export default function LiveComputerOperator({
     if (inputText) {
       const spoken = String(inputText).trim();
       pushTranscript('user', spoken);
-      if (/^(?:stop|pause|cancel)(?:\\b|$)|^(?:stop|pause|cancel) (?:live|control|controlling|the computer|pc)|^(?:give me control|i(?:'|’)ll take over|let me take over|stop controlling the pc)$/i.test(spoken)) {
+      if (/^(?:stop|pause|cancel)\b|^(?:give me control|i(?:'|’)ll take over|let me take over)\b/i.test(spoken))
         void stopLive('Live PC control paused by voice');
         return;
       }
@@ -733,13 +751,32 @@ export default function LiveComputerOperator({
         const timer = window.setTimeout(() => reject(new Error('Timed out connecting to the live voice service.')), 15000);
         socket.onopen = () => { window.clearTimeout(timer); resolve(); };
         socket.onerror = () => { window.clearTimeout(timer); reject(new Error('Could not open the live voice socket.')); };
+        socket.onclose = () => { window.clearTimeout(timer); reject(new Error('The live voice socket closed before connecting.')); };
       });
       if (!isCurrentSession()) return;
       const setupReady = new Promise<void>((resolve, reject) => {
+        const timer = window.setTimeout(() => {
+          setupResolveRef.current = null;
+          setupRejectRef.current = null;
+          reject(new Error('Gemini Live setup timed out.'));
+        }, 15000);
         setupResolveRef.current = () => { window.clearTimeout(timer); resolve(); };
-        setupRejectRef.current = reject;
-        const timer = window.setTimeout(() => reject(new Error('Gemini Live setup timed out.')), 15000);
+        setupRejectRef.current = error => { window.clearTimeout(timer); reject(error); };
       });
+      socket.onerror = () => setupRejectRef.current?.(new Error('The Gemini Live connection failed during setup.'));
+      socket.onclose = () => {
+        const rejectSetup = setupRejectRef.current;
+        if (rejectSetup) {
+          setupRejectRef.current = null;
+          setupResolveRef.current = null;
+          rejectSetup(new Error('The live voice socket closed before setup completed.'));
+          return;
+        }
+        if (!stoppedRef.current) {
+          liveCallbacksRef.current.onAudioEnd?.();
+          scheduleReconnect('Live connection dropped');
+        }
+      };
       socket.send(JSON.stringify({
         setup: {
           model: session.model || 'models/gemini-3.8-live',
