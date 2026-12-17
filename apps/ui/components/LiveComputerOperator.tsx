@@ -626,7 +626,7 @@ export default function LiveComputerOperator({
     if (inputText) {
       const spoken = String(inputText).trim();
       pushTranscript('user', spoken);
-      if (/^(?:stop|pause|cancel)\b|^(?:give me control|i(?:'|’)ll take over|let me take over)\b/i.test(spoken))
+      if (/^(?:stop|pause|cancel)\b|^(?:give me control|i(?:'|’)ll take over|let me take over)\b/i.test(spoken)) {
         void stopLive('Live PC control paused by voice');
         return;
       }
