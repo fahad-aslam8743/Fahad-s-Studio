@@ -110,6 +110,9 @@ export default function LiveComputerOperator({
   const displayOriginRef = useRef<{x: number; y: number; displayId: string} | null>(null);
   const lastFrameSizeRef = useRef<{width: number; height: number; sourceWidth: number; sourceHeight: number} | null>(null);
   const micStreamRef = useRef<MediaStream | null>(null);
+  const queuedMicChunksRef = useRef<string[]>([]);
+  const liveInputReadyRef = useRef(false);
+  const sessionGenerationRef = useRef(0);
   const audioContextRef = useRef<AudioContext | null>(null);
   const audioNodeRef = useRef<AudioWorkletNode | null>(null);
   const screenTimerRef = useRef<number | null>(null);
@@ -192,6 +195,8 @@ export default function LiveComputerOperator({
   }
 
   function clearMicrophone() {
+    liveInputReadyRef.current = false;
+    queuedMicChunksRef.current = [];
     try { audioNodeRef.current?.disconnect(); } catch {}
     audioNodeRef.current = null;
     if (micStreamRef.current) {
@@ -206,6 +211,7 @@ export default function LiveComputerOperator({
 
   async function stopLive(reason = 'Live session stopped', keepScreen = true) {
     stoppedRef.current = true;
+    sessionGenerationRef.current += 1;
     startingRef.current = false;
     reconnectingRef.current = false;
     reconnectAttemptsRef.current = 0;
@@ -302,14 +308,58 @@ export default function LiveComputerOperator({
     }
   }
 
-  async function startMicrophone(socket: WebSocket) {
+  function flushQueuedMicAudio() {
+    const socket = socketRef.current;
+    if (!liveInputReadyRef.current || !socket || socket.readyState !== WebSocket.OPEN) return;
+    const queue = queuedMicChunksRef.current;
+    while (queue.length > 0 && socket.bufferedAmount < 450000) {
+      const next = queue[0];
+      try {
+        socket.send(JSON.stringify({realtimeInput: {mediaChunks: [{mimeType: 'audio/pcm;rate=16000', data: next}]}}));
+        queue.shift();
+      } catch {
+        return;
+      }
+    }
+  }
+
+  function sendOrQueueMicAudio(audio: string) {
+    if (!audio || stoppedRef.current) return;
+    const socket = socketRef.current;
+    if (liveInputReadyRef.current && socket && socket.readyState === WebSocket.OPEN) {
+      flushQueuedMicAudio();
+      if (queuedMicChunksRef.current.length === 0 && socket.bufferedAmount < 450000) {
+        try {
+          socket.send(JSON.stringify({realtimeInput: {mediaChunks: [{mimeType: 'audio/pcm;rate=16000', data: audio}]}}));
+          return;
+        } catch {}
+      }
+    }
+    const queue = queuedMicChunksRef.current;
+    // Keep a bounded 18-second tail during slow network/session setup.
+    if (queue.length >= 180) queue.shift();
+    queue.push(audio);
+  }
+
+  async function startMicrophone(generation: number) {
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: {echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1}
     });
+    if (generation !== sessionGenerationRef.current || stoppedRef.current) {
+      stream.getTracks().forEach(track => track.stop());
+      return;
+    }
     micStreamRef.current = stream;
     const context = new AudioContext({sampleRate: 16000});
     audioContextRef.current = context;
     await context.resume();
+    if (generation !== sessionGenerationRef.current || stoppedRef.current) {
+      stream.getTracks().forEach(track => track.stop());
+      if (micStreamRef.current === stream) micStreamRef.current = null;
+      if (audioContextRef.current === context) audioContextRef.current = null;
+      await context.close().catch(() => {});
+      return;
+    }
     const processorSource = [
       'class JarvisLiveCapture extends AudioWorkletProcessor {',
       '  constructor(){ super(); this.buffer = new Float32Array(1600); this.offset = 0; }',
@@ -337,6 +387,13 @@ export default function LiveComputerOperator({
     } finally {
       URL.revokeObjectURL(moduleUrl);
     }
+    if (generation !== sessionGenerationRef.current || stoppedRef.current) {
+      stream.getTracks().forEach(track => track.stop());
+      if (micStreamRef.current === stream) micStreamRef.current = null;
+      if (audioContextRef.current === context) audioContextRef.current = null;
+      await context.close().catch(() => {});
+      return;
+    }
     const source = context.createMediaStreamSource(stream);
     const node = new AudioWorkletNode(context, 'jarvis-live-capture', {numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1]});
     const mute = context.createGain();
@@ -345,13 +402,10 @@ export default function LiveComputerOperator({
     node.connect(mute);
     mute.connect(context.destination);
     node.port.onmessage = event => {
-      if (socket.readyState !== WebSocket.OPEN || socket.bufferedAmount > 650000 || stoppedRef.current) return;
+      if (generation !== sessionGenerationRef.current || stoppedRef.current) return;
       const samples = event.data instanceof Float32Array ? event.data : new Float32Array(event.data);
       const audio = floatToPcmBase64(samples, context.sampleRate);
-      if (!audio) return;
-      try {
-        socket.send(JSON.stringify({realtimeInput: {mediaChunks: [{mimeType: 'audio/pcm;rate=16000', data: audio}]}}));
-      } catch {}
+      if (audio) sendOrQueueMicAudio(audio);
     };
     audioNodeRef.current = node;
   }
@@ -613,6 +667,8 @@ export default function LiveComputerOperator({
 
   async function startLiveSession(preRollAudio?: string, reconnect = false) {
     if (startingRef.current || (active && !reconnect) || !screenReady) return;
+    const generation = ++sessionGenerationRef.current;
+    const isCurrentSession = () => generation === sessionGenerationRef.current && !stoppedRef.current;
     startingRef.current = true;
     if (reconnect) {
       const previousSocket = socketRef.current;
@@ -635,7 +691,11 @@ export default function LiveComputerOperator({
     const bridge = (window as any).jarvis || (window as any).irfan;
     try {
       if (!token) throw new Error('JARVIS is not connected to its owner backend. Add the APP_TOKEN in Settings.');
+      // Capture immediately after wake; queue PCM until the authenticated session is ready.
+      await startMicrophone(generation);
+      if (!isCurrentSession()) return;
       const tools = await bridge?.listTools?.();
+      if (!isCurrentSession()) return;
       catalogRef.current = (Array.isArray(tools) ? tools : [])
         .filter((item: ToolItem) => item && typeof item.name === 'string' && item.risk !== 'BLOCKED')
         .filter((item: ToolItem) => !['computer_screen', 'screenshot', 'clipboard_read', 'clipboard_write'].includes(item.name));
@@ -649,6 +709,7 @@ export default function LiveComputerOperator({
         body: '{}'
       });
       const session = await response.json().catch(() => ({}));
+      if (!isCurrentSession()) return;
       if (!response.ok || !session?.ticket) {
         throw new Error(String(session?.error || 'The live voice service could not start (' + response.status + ').'));
       }
@@ -673,6 +734,7 @@ export default function LiveComputerOperator({
         socket.onopen = () => { window.clearTimeout(timer); resolve(); };
         socket.onerror = () => { window.clearTimeout(timer); reject(new Error('Could not open the live voice socket.')); };
       });
+      if (!isCurrentSession()) return;
       const setupReady = new Promise<void>((resolve, reject) => {
         setupResolveRef.current = () => { window.clearTimeout(timer); resolve(); };
         setupRejectRef.current = reject;
@@ -713,10 +775,13 @@ export default function LiveComputerOperator({
         }
       }));
       await setupReady;
+      if (!isCurrentSession()) return;
       reconnectAttemptsRef.current = 0;
       reconnectingRef.current = false;
       if (preRollAudio) {
-        sendSocket({realtimeInput: {mediaChunks: [{mimeType: 'audio/pcm;rate=16000', data: preRollAudio}]}});
+        if (!sendSocket({realtimeInput: {mediaChunks: [{mimeType: 'audio/pcm;rate=16000', data: preRollAudio}]}})) {
+          throw new Error('The live socket closed before wake audio could be handed off.');
+        }
       } else if (reconnect && transcriptRef.current.length > 0 && !sessionResumableRef.current) {
         // If Gemini did not issue a usable resumption handle, restore the recent
         // spoken context without sending a fake wake greeting.
@@ -728,11 +793,13 @@ export default function LiveComputerOperator({
       } else if (!reconnect) {
         sendSocket({clientContent: {turns: [{role: 'user', parts: [{text: 'The user has just woken you. Briefly acknowledge in their language and listen continuously for their request.'}]}], turnComplete: true}});
       }
-      await startMicrophone(socket);
+      liveInputReadyRef.current = true;
+      flushQueuedMicAudio();
       startScreenFrames(socket);
       setWorking(false);
       setLiveStatus('Live · listening and watching your shared desktop');
     } catch (error: any) {
+      if (!isCurrentSession()) return;
       const message = String(error?.message || error);
       setProblem(message);
       if (reconnect && !stoppedRef.current) {
@@ -769,7 +836,7 @@ export default function LiveComputerOperator({
       liveCallbacksRef.current.onAudioEnd?.();
       liveCallbacksRef.current.onTelemetry?.('[LIVE PC ERROR] ' + message);
     } finally {
-      startingRef.current = false;
+      if (generation === sessionGenerationRef.current) startingRef.current = false;
     }
   }
 
