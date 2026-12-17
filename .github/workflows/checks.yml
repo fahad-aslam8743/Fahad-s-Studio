@@ -19,6 +19,8 @@ jobs:
           version: 10.18.0
       - run: pnpm install --no-frozen-lockfile
       - run: pnpm typecheck
+      - run: python -m unittest discover -s scripts/wake-engine -p "test_*.py"
+      - run: python -m py_compile scripts/wake-engine/openwakeword_service.py scripts/wake-engine/wake_gate.py
       - run: pnpm --filter @jarvis/worker test
       - run: node --experimental-strip-types --test apps/ui/tests/*.test.mjs
       - run: pnpm build

@@ -1,8 +1,9 @@
 import {randomUUID} from 'node:crypto';
 import {appendFile, mkdir, readFile, writeFile} from 'node:fs/promises';
 import path from 'node:path';
-import {app, BrowserWindow} from 'electron';
+import {app, BrowserWindow, globalShortcut} from 'electron';
 import {definitions, runNative, specs, type Name} from './local-tools';
+import {needsActionConfirmation, needsLiveActionConfirmation} from './live-safety';
 import {registerIpcHandler} from './ipc-security';
 import {
   LocalEngine,
@@ -39,21 +40,33 @@ const effectiveRisk = (name: Name) => {
   return base === 'CONFIRM' && selected === 'SAFE' ? 'CONFIRM' : base === 'BLOCKED' ? 'BLOCKED' : selected;
 };
 
-const consequentialBrowserAction = /\\b(send|submit|post|publish|share|buy|purchase|checkout|pay|payment|place order|confirm order|delete|remove|disconnect|revoke|transfer|withdraw|sign out|log out|logout|cancel subscription|book now|apply now|upload|download|save|update|apply|create|invite|accept|decline|install|enable|disable|subscribe|unsubscribe|reset|close account|delete account|change password)\\b/i;
-function needsActionConfirmation(name: Name, args: any): boolean {
-  if (name === 'browser_click') return consequentialBrowserAction.test(String(args?.target || ''));
-  if (name === 'ui_click_button') return consequentialBrowserAction.test(String(args?.name || ''));
-  if (name === 'browser_press') return ['enter', 'return'].includes(String(args?.key || '').toLowerCase());
-  if (name === 'computer_mouse') return ['click', 'double_click', 'right_click'].includes(String(args?.action || ''));
-  if (name === 'computer_keyboard') {
-    const key = String(args?.key || '').toLowerCase();
-    return args?.action === 'press' && ['enter', 'return'].includes(key) ||
-      args?.action === 'hotkey' && /^(alt\\+f4|ctrl\\+w|ctrl\\+enter|ctrl\\+shift\\+w)$/i.test(key);
-  }
-  return false;
-}
-
 const videoPending = new Map<string, {kind: 'render' | 'install'; args: unknown; sourceId: number; expires: number}>();
+type LiveControlGrant = {ticket: string; expires: number};
+const liveControlGrants = new Map<number, LiveControlGrant>();
+const liveEmergencyShortcutCandidates = ['Alt+Shift+J', 'Ctrl+Alt+Shift+J'];
+let liveEmergencyShortcutRegistered: string | null = null;
+function registerLiveEmergencyShortcut() {
+  if (liveEmergencyShortcutRegistered || !app.isReady()) return;
+  const emergencyStop = () => {
+    const liveRendererIds = new Set(liveControlGrants.keys());
+    liveControlGrants.clear();
+    for (const [id, item] of pending) {
+      if (!liveRendererIds.has(item.sourceId)) continue;
+      pending.delete(id);
+      void log(item.name, item.args, 'cancelled_by_emergency_stop', null);
+    }
+    for (const window of BrowserWindow.getAllWindows()) {
+      if (!window.isDestroyed()) window.webContents.send('live:emergency-stop');
+    }
+  };
+  for (const shortcut of liveEmergencyShortcutCandidates) {
+    if (globalShortcut.isRegistered(shortcut)) continue;
+    if (globalShortcut.register(shortcut, emergencyStop)) {
+      liveEmergencyShortcutRegistered = shortcut;
+      return;
+    }
+  }
+}
 
 async function log(name: string, args: unknown, outcome: string, result: unknown) {
   const dir = app.getPath('userData');
@@ -99,6 +112,12 @@ async function act(name: Name, args: unknown) {
 
 export function attachLocalAgent() {
   void loadPolicies();
+  if (app.isReady()) registerLiveEmergencyShortcut();
+  else void app.whenReady().then(registerLiveEmergencyShortcut);
+  app.once('will-quit', () => {
+    if (liveEmergencyShortcutRegistered) globalShortcut.unregister(liveEmergencyShortcutRegistered);
+    liveEmergencyShortcutRegistered = null;
+  });
 
   registerIpcHandler('local:policies', () =>
     definitions.map(d => ({name: d.name, risk: effectiveRisk(d.name), minimum: d.risk}))
@@ -212,6 +231,19 @@ export function attachLocalAgent() {
     }
   });
 
+  // Live PC control is granted only by an explicit in-app user action and is short-lived.
+  registerIpcHandler('live:grant', (event) => {
+    if (process.platform !== 'win32') throw Error('Live PC control is currently supported only by the Windows desktop client.');
+    const ticket = randomUUID();
+    liveControlGrants.set(event.sender.id, {ticket, expires: Date.now() + 20 * 60 * 1000});
+    return {ticket, expiresInSeconds: 1200, emergencyStopShortcut: liveEmergencyShortcutRegistered};
+  });
+
+  registerIpcHandler('live:revoke', (event) => {
+    liveControlGrants.delete(event.sender.id);
+    return {revoked: true};
+  });
+
   // Native Tools Dispatcher
   registerIpcHandler('local:list-tools', () =>
     definitions.map(x => ({
@@ -222,6 +254,30 @@ export function attachLocalAgent() {
       inputSchema: x.inputSchema
     }))
   );
+
+  registerIpcHandler('local:propose-live', async (event, input: {grant: string; name: Name; args: unknown}) => {
+    const grant = liveControlGrants.get(event.sender.id);
+    if (!grant || grant.ticket !== input?.grant || grant.expires <= Date.now()) {
+      liveControlGrants.delete(event.sender.id);
+      throw Error('Live PC control permission expired. Enable live control again.');
+    }
+    const d = definitions.find(x => x.name === input?.name);
+    if (!d) throw Error('Unknown live computer tool');
+    const args = specs[input.name].parse(input.args);
+    const configured = effectiveRisk(input.name);
+    if (configured === 'BLOCKED') {
+      await log(input.name, args, 'blocked', null);
+      return {status: 'blocked', reason: 'This action is disabled by the local safety policy.'};
+    }
+    const actionNeedsApproval = needsLiveActionConfirmation(input.name, args);
+    if (configured === 'CONFIRM' || actionNeedsApproval) {
+      const id = randomUUID();
+      pending.set(id, {name: input.name, args, sourceId: event.sender.id, expires: Date.now() + 60000});
+      await log(input.name, args, 'pending', null);
+      return {status: 'confirmation_required', id, tool: input.name, args, expiresInSeconds: 60};
+    }
+    return {status: 'completed', result: await act(input.name, args)};
+  });
 
   registerIpcHandler('local:propose', async (event, input: {name: Name; args: unknown}) => {
     const d = definitions.find(x => x.name === input?.name);

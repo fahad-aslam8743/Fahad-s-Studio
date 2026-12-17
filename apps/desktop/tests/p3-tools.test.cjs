@@ -226,7 +226,8 @@ test.describe('P3 Schema Validation via Zod specs', () => {
     assert.equal(shortcut.key, 'CTRL+SHIFT+T');
     assert.throws(() => specs.browser_click.parse({target: ''}));
     assert.throws(() => specs.browser_fill.parse({field: 'Password', value: 'x'.repeat(10001)}));
-    assert.throws(() => specs.computer_mouse.parse({action: 'click', x: 30000, y: 1}));
+    assert.equal(specs.computer_mouse.parse({action: 'click', x: 30000, y: 1}).x, 30000);
+    assert.throws(() => specs.computer_mouse.parse({action: 'click', x: 100001, y: 1}));
     assert.throws(() => specs.computer_mouse.parse({action: 'click'}));
     assert.deepEqual(specs.computer_mouse.parse({action: 'scroll', direction: 'down'}).action, 'scroll');
     assert.throws(() => specs.computer_keyboard.parse({action: 'type', key: 'arbitrary'}));

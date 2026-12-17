@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import worker from '../src/index.js';
+import worker, {createLiveTicket, verifyLiveTicket} from '../src/index.js';
 import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {resolve, dirname} from 'node:path';
@@ -176,4 +176,61 @@ test('scheduler list and due-task endpoints fail closed when database is missing
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+
+test('live tickets are signed, scoped, and bound to their app origin', async () => {
+  const now = 1_800_000_000_000;
+  const ticket = await createLiveTicket(baseEnv, 'jarvis://studio', 'owner', 45, now);
+  const claims = await verifyLiveTicket(baseEnv, ticket, now + 1000);
+  assert.equal(claims?.iss, 'jarvis-live');
+  assert.equal(claims?.scope, 'desktop-live');
+  assert.equal(claims?.sub, 'owner');
+  assert.equal(claims?.origin, 'jarvis://studio');
+  assert.equal(claims?.exp - claims?.iat, 45);
+});
+
+test('live tickets expire and cannot be verified with a different application secret', async () => {
+  const now = 1_800_000_000_000;
+  const ticket = await createLiveTicket(baseEnv, 'jarvis://studio', 'owner', 45, now);
+  assert.equal(await verifyLiveTicket(baseEnv, ticket, now + 46_000), null);
+  assert.equal(await verifyLiveTicket({...baseEnv, APP_TOKEN: 'a-different-application-secret-with-entropy'}, ticket, now), null);
+});
+
+test('tampered or malformed live tickets are rejected', async () => {
+  const now = 1_800_000_000_000;
+  const ticket = await createLiveTicket(baseEnv, 'jarvis://studio', 'owner', 45, now);
+  const [body, signature] = ticket.split('.');
+  const replacement = (signature[0] === 'A' ? 'B' : 'A') + signature.slice(1);
+  assert.equal(await verifyLiveTicket(baseEnv, body + '.' + replacement, now), null);
+  assert.equal(await verifyLiveTicket(baseEnv, 'not-a-ticket', now), null);
+  assert.equal(await verifyLiveTicket(baseEnv, 'x'.repeat(3000), now), null);
+});
+
+
+test('live session tickets require owner authentication and are bound to the desktop origin', async () => {
+  const anonymous = await worker.fetch(new Request('https://worker.test/live/session', {
+    method: 'POST',
+    headers: {origin: 'jarvis://studio', 'content-type': 'application/json'},
+    body: '{}'
+  }), baseEnv, {});
+  assert.equal(anonymous.status, 401);
+
+  const issued = await worker.fetch(new Request('https://worker.test/live/session', {
+    method: 'POST',
+    headers: {
+      origin: 'jarvis://studio',
+      authorization: 'Bearer ' + baseEnv.APP_TOKEN,
+      'content-type': 'application/json'
+    },
+    body: '{}'
+  }), baseEnv, {});
+  assert.equal(issued.status, 200);
+  const payload = await issued.json();
+  assert.equal(payload.expiresInSeconds, 45);
+  assert.equal(payload.websocketPath, '/live/socket');
+  assert.equal(payload.model, 'models/gemini-3.8-live');
+  const claims = await verifyLiveTicket(baseEnv, payload.ticket);
+  assert.equal(claims?.origin, 'jarvis://studio');
+  assert.equal(claims?.sub, 'owner');
 });

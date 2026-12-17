@@ -50,8 +50,8 @@ export const specs = {
   computer_screen: z.object({}),
   computer_mouse: z.object({
     action: z.enum(['move', 'click', 'double_click', 'right_click', 'scroll']),
-    x: z.number().int().min(-10000).max(10000).optional(),
-    y: z.number().int().min(-10000).max(10000).optional(),
+    x: z.number().int().min(-100000).max(100000).optional(),
+    y: z.number().int().min(-100000).max(100000).optional(),
     direction: z.enum(['up', 'down']).optional(),
     amount: z.number().int().min(100).max(1800).optional()
   }).superRefine((value, ctx) => {
@@ -139,7 +139,7 @@ const descriptions: Record<Name, string> = {
   browser_press: 'Press a standard keyboard key in the active browser page',
   browser_scroll: 'Scroll the active webpage up, down, left, or right',
   computer_screen: 'Capture a compressed desktop screenshot for visual computer-use reasoning; screenshot sharing requires user approval',
-  computer_mouse: 'Move the Windows pointer, click, double-click, right-click, or scroll at screen coordinates; clicks require approval',
+  computer_mouse: 'Move the Windows pointer, click, double-click, right-click, or scroll at the selected monitor coordinates during an explicitly enabled live-control session',
   computer_keyboard: 'Press a supported Windows keyboard key or shortcut in the foreground application',
   browser_nav: 'Navigate active browser session (back, forward, reload, new_tab, close_tab)',
   whatsapp_open: 'Open or switch to WhatsApp Web tab in browser without reloading',
