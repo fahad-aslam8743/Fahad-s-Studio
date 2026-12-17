@@ -17,7 +17,9 @@ type NativeWakeBridge = {
 
 function nativeThreshold(sensitivity: number): number {
   const value = Math.min(0.9, Math.max(0.1, sensitivity));
-  return Math.max(0.45, Math.min(0.95, 0.85 - ((value - 0.1) / 0.8) * 0.4));
+  // Keep the default sensitivity usable in ordinary rooms while retaining a
+  // higher threshold at the low-sensitivity end to avoid casual false wakes.
+  return Math.max(0.45, Math.min(0.95, 0.8 - ((value - 0.1) / 0.8) * 0.5));
 }
 
 export default function WakeWord({
