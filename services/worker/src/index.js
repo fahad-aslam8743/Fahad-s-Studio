@@ -15,6 +15,42 @@ import {
   SUPPORTED_LANGUAGES
 } from './language-persona.js';
 const json=(data,status=200,origin='')=>new Response(JSON.stringify(data),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','x-frame-options':'DENY','referrer-policy':'no-referrer',...(origin?{'access-control-allow-origin':origin,'vary':'origin'}:{})}});
+const liveEncoder=new TextEncoder();
+function liveBase64Url(bytes){
+ let binary='';
+ for(let i=0;i<bytes.length;i+=0x8000)binary+=String.fromCharCode(...bytes.subarray(i,Math.min(i+0x8000,bytes.length)));
+ return btoa(binary).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+}
+function liveDecodeBase64Url(value){
+ if(!/^[A-Za-z0-9_-]+$/.test(value))throw new Error('Invalid live ticket encoding');
+ const base64=value.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-value.length%4)%4);
+ const binary=atob(base64),bytes=new Uint8Array(binary.length);
+ for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+ return bytes;
+}
+async function liveSigningKey(env){
+ if(typeof env.APP_TOKEN!=='string'||env.APP_TOKEN.length<24)throw new Error('Live session signing is not configured');
+ return crypto.subtle.importKey('raw',liveEncoder.encode(env.APP_TOKEN),{name:'HMAC',hash:'SHA-256'},false,['sign','verify']);
+}
+export async function createLiveTicket(env,origin,subject='owner',ttlSeconds=45,now=Date.now()){
+ const issued=Math.floor(now/1000),claims={iss:'jarvis-live',scope:'desktop-live',sub:String(subject).slice(0,120),origin:String(origin||'').slice(0,256),iat:issued,exp:issued+Math.max(15,Math.min(60,Math.floor(ttlSeconds))),jti:crypto.randomUUID()};
+ const body=liveBase64Url(liveEncoder.encode(JSON.stringify(claims)));
+ const signature=await crypto.subtle.sign('HMAC',await liveSigningKey(env),liveEncoder.encode(body));
+ return body+'.'+liveBase64Url(new Uint8Array(signature));
+}
+export async function verifyLiveTicket(env,ticket,now=Date.now()){
+ try{
+  if(typeof ticket!=='string'||ticket.length>2048)return null;
+  const parts=ticket.split('.');
+  if(parts.length!==2)return null;
+  const claims=JSON.parse(new TextDecoder().decode(liveDecodeBase64Url(parts[0])));
+  const signature=liveDecodeBase64Url(parts[1]);
+  const valid=await crypto.subtle.verify('HMAC',await liveSigningKey(env),signature,liveEncoder.encode(parts[0]));
+  const current=Math.floor(now/1000);
+  if(!valid||claims?.iss!=='jarvis-live'||claims?.scope!=='desktop-live'||typeof claims?.sub!=='string'||typeof claims?.origin!=='string'||!Number.isInteger(claims?.iat)||!Number.isInteger(claims?.exp)||claims.iat>current+10||claims.exp<=current||claims.exp-claims.iat>60)return null;
+  return claims;
+ }catch{return null;}
+}
 const JARVIS_WEB_PREVIEW_ORIGINS=['https://irfan-studio-preview.vercel.app','https://irfan-studio-preview-git-jarvi-c6be79-fahad-aslam8743s-projects.vercel.app'];
 const allowed=(origin)=>!origin||origin==='jarvis://studio'||origin==='irfan://studio'||origin==='http://localhost:3000'||origin==='http://127.0.0.1:3000'||origin==='http://localhost:3001'||origin==='http://127.0.0.1:3001'||JARVIS_WEB_PREVIEW_ORIGINS.includes(origin);
 function safeProviderMessage(value){return String(value||'').replace(/AIza[0-9A-Za-z_-]{20,}/g,'[redacted]').replace(/\beyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9._-]{20,}\b/g,'[redacted-token]').replace(/Bearer\s+[A-Za-z0-9._~-]{16,}/gi,'Bearer [redacted]').replace(/(access_token|refresh_token|client_secret|api_key)=([^&\s]+)/gi,'$1=[redacted]').replace(/[\r\n\t]+/g,' ').replace(/\s{2,}/g,' ').trim().slice(0,180)}
@@ -709,7 +745,50 @@ export default {async scheduled(_event,env){
  }catch{}
  // Scheduled desktop actions are executed only by the authenticated desktop poller.
  // Cron performs maintenance cleanup only; it must never mark an unexecuted action complete.
-},async fetch(request,env,ctx){const url=new URL(request.url),origin=request.headers.get('origin')||'',isWebPreview=JARVIS_WEB_PREVIEW_ORIGINS.includes(origin);if(!allowed(origin))return json({error:'Origin denied'},403);const cors={'access-control-allow-origin':origin||'jarvis://studio','access-control-allow-headers':'Authorization, Content-Type','access-control-allow-methods':'GET, POST, PUT, DELETE, OPTIONS','vary':'origin'};if(request.method==='OPTIONS')return new Response(null,{status:204,headers:cors});
+},async fetch(request,env,ctx){const url=new URL(request.url),origin=request.headers.get('origin')||'',isWebPreview=JARVIS_WEB_PREVIEW_ORIGINS.includes(origin);if(!allowed(origin))return json({error:'Origin denied'},403);
+if(url.pathname==='/live/socket'){
+ if(request.method!=='GET'||String(request.headers.get('upgrade')||'').toLowerCase()!=='websocket')return new Response('Expected Upgrade: websocket',{status:426});
+ if(!env.GEMINI_API_KEY||!env.APP_TOKEN)return json({error:'Live voice service is not configured'},503,origin);
+ const claims=await verifyLiveTicket(env,url.searchParams.get('ticket')||'');
+ if(!claims||claims.origin!==origin)return json({error:'Live session ticket is invalid, expired, or belongs to another app origin'},401,origin);
+ let upstreamSocket=null,clientSocket=null,serverSocket=null;
+ try{
+  const upstream=await fetch('https://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent',{
+   headers:{Upgrade:'websocket','x-goog-api-key':env.GEMINI_API_KEY}
+  });
+  if(upstream.status!==101||!upstream.webSocket)return json({error:'Gemini Live did not accept the WebSocket connection',status:upstream.status},502,origin);
+  upstreamSocket=upstream.webSocket;
+  upstreamSocket.accept();
+  const pair=new WebSocketPair();
+  clientSocket=pair[0];
+  serverSocket=pair[1];
+  serverSocket.accept();
+  let closed=false;
+  const closeBoth=(code=1000,reason='Live connection closed')=>{
+   if(closed)return;
+   closed=true;
+   try{serverSocket?.close(code,reason.slice(0,120))}catch{}
+   try{upstreamSocket?.close(code,reason.slice(0,120))}catch{}
+  };
+  serverSocket.addEventListener('message',event=>{
+   if(upstreamSocket?.readyState!==WebSocket.OPEN){closeBoth(1011,'Upstream is not open');return}
+   try{upstreamSocket.send(event.data)}catch{closeBoth(1011,'Could not forward client message')}
+  });
+  upstreamSocket.addEventListener('message',event=>{
+   if(serverSocket?.readyState!==WebSocket.OPEN){closeBoth(1011,'Client is not open');return}
+   try{serverSocket.send(event.data)}catch{closeBoth(1011,'Could not forward model message')}
+  });
+  serverSocket.addEventListener('close',event=>closeBoth(event.code||1000,event.reason||'Desktop disconnected'));
+  upstreamSocket.addEventListener('close',event=>closeBoth(event.code||1000,event.reason||'Gemini disconnected'));
+  serverSocket.addEventListener('error',()=>closeBoth(1011,'Desktop socket error'));
+  upstreamSocket.addEventListener('error',()=>closeBoth(1011,'Gemini socket error'));
+  return new Response(null,{status:101,webSocket:clientSocket});
+ }catch(error){
+  try{serverSocket?.close(1011,'Live proxy setup failed')}catch{}
+  try{upstreamSocket?.close(1011,'Live proxy setup failed')}catch{}
+  return json({error:'Could not connect to Gemini Live',detail:safeProviderMessage(error?.message||'Network error')},502,origin);
+ }
+}const cors={'access-control-allow-origin':origin||'jarvis://studio','access-control-allow-headers':'Authorization, Content-Type','access-control-allow-methods':'GET, POST, PUT, DELETE, OPTIONS','vary':'origin'};if(request.method==='OPTIONS')return new Response(null,{status:204,headers:cors});
 if(url.pathname==='/health'&&url.searchParams.get('check_models')!=='true'){
  return json({ok:true,name:'JARVIS Assistant',backend:'Cloudflare Workers'},200,origin);
 }
@@ -796,8 +875,15 @@ try{
   if(!response||!response.ok)return json({deleted:false,error:'Temporary media cleanup could not be confirmed'},502,origin);
   return json({deleted:true},200,origin);
  }
- const aiRoute=/^\/(?:chat|tts|stt|tools\/plan|video\/(?:director|edit-plan)|email\/unread-summary)$/.test(url.pathname);
+ const aiRoute=/^\/(?:chat|tts|stt|live\/session|tools\/plan|video\/(?:director|edit-plan)|email\/unread-summary)$/.test(url.pathname);
  if(aiRoute&&!owner&&!(await verifyDailyAiBudget(env,'ai:'+String(paired?.id||'owner'))))return json({error:'Daily AI request limit reached. Please try again tomorrow.'},429,origin);
+ if(url.pathname==='/live/session'&&request.method==='POST'){
+  if(!owner)return json({error:'Live desktop control is available only to the owner desktop session'},403,origin);
+  try{
+   const ticket=await createLiveTicket(env,origin,'owner',45);
+   return json({ticket,expiresInSeconds:45,websocketPath:'/live/socket',model:'models/gemini-3.8-live'},200,origin);
+  }catch(error){return json({error:'Could not prepare a secure live session',detail:safeProviderMessage(error?.message||'Configuration error')},503,origin);}
+ }
  const deviceResult=await handleDeviceRoute(request,env,url,owner,paired);
  if(deviceResult){const h=new Headers(deviceResult.headers);if(origin)h.set('access-control-allow-origin',origin);return new Response(deviceResult.body,{status:deviceResult.status,headers:h})}
  const e=await handleEmail(request,env,url.pathname,gemini,textOf);if(e){const headers=new Headers(e.headers);headers.set('access-control-allow-origin',origin||'irfan://studio');headers.set('vary','origin');return new Response(e.body,{status:e.status,headers});}const v=await handleVideo(request,env,url.pathname,gemini,textOf);if(v){const headers=new Headers(v.headers);headers.set('access-control-allow-origin',origin||'irfan://studio');headers.set('vary','origin');return new Response(v.body,{status:v.status,headers});}if(url.pathname==='/youtube/first'&&request.method==='GET'){
