@@ -3,6 +3,7 @@ import {appendFile, mkdir, readFile, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {app, BrowserWindow, globalShortcut} from 'electron';
 import {definitions, runNative, specs, type Name} from './local-tools';
+import {needsActionConfirmation, needsLiveActionConfirmation} from './live-safety';
 import {registerIpcHandler} from './ipc-security';
 import {
   LocalEngine,
@@ -38,20 +39,6 @@ const effectiveRisk = (name: Name) => {
   const selected = overrides.get(name) || base;
   return base === 'CONFIRM' && selected === 'SAFE' ? 'CONFIRM' : base === 'BLOCKED' ? 'BLOCKED' : selected;
 };
-
-const consequentialBrowserAction = /\\b(send|submit|post|publish|share|buy|purchase|checkout|pay|payment|place order|confirm order|delete|remove|disconnect|revoke|transfer|withdraw|sign out|log out|logout|cancel subscription|book now|apply now|upload|download|save|update|apply|create|invite|accept|decline|install|enable|disable|subscribe|unsubscribe|reset|close account|delete account|change password)\\b/i;
-function needsActionConfirmation(name: Name, args: any): boolean {
-  if (name === 'browser_click') return consequentialBrowserAction.test(String(args?.target || ''));
-  if (name === 'ui_click_button') return consequentialBrowserAction.test(String(args?.name || ''));
-  if (name === 'browser_press') return ['enter', 'return'].includes(String(args?.key || '').toLowerCase());
-  if (name === 'computer_mouse') return ['click', 'double_click', 'right_click'].includes(String(args?.action || ''));
-  if (name === 'computer_keyboard') {
-    const key = String(args?.key || '').toLowerCase();
-    return args?.action === 'press' && ['enter', 'return'].includes(key) ||
-      args?.action === 'hotkey' && /^(alt\\+f4|ctrl\\+w|ctrl\\+enter|ctrl\\+shift\\+w)$/i.test(key);
-  }
-  return false;
-}
 
 const videoPending = new Map<string, {kind: 'render' | 'install'; args: unknown; sourceId: number; expires: number}>();
 type LiveControlGrant = {ticket: string; expires: number};
