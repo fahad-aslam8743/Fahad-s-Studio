@@ -222,7 +222,6 @@ def main():
                         audio_frames.put_nowait(pcm.copy())
                     except queue.Full:
                         pass
-                preroll.clear()
 
         threading.Thread(target=read_commands, daemon=True).start()
         threading.Thread(target=process_audio_frames, name="wake-inference", daemon=True).start()
