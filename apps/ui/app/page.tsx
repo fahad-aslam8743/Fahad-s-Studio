@@ -1734,6 +1734,9 @@ export default function Home() {
             paused={speaking || liveActive || Boolean(audioStateMachineRef.current?.isSpeakingOrDraining())}
             liveReady={liveReady}
             onLiveWake={event => {
+              const native = (window as any).jarvis || (window as any).irfan;
+              void native?.maximizeWindow?.();
+              void native?.showAndFocus?.();
               liveLaunchCounterRef.current += 1;
               setLiveLaunch({id: liveLaunchCounterRef.current, event});
             }}
