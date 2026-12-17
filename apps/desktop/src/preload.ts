@@ -29,6 +29,9 @@ const api = Object.freeze({
   listPolicies: () => ipcRenderer.invoke('local:policies'),
   setPolicy: (name: string, risk: string) => ipcRenderer.invoke('local:set-policy', {name, risk}),
   propose: (name: string, args: unknown) => ipcRenderer.invoke('local:propose', {name, args}),
+  proposeLive: (grant: string, name: string, args: unknown) => ipcRenderer.invoke('local:propose-live', {grant, name, args}),
+  grantLiveControl: () => ipcRenderer.invoke('live:grant'),
+  revokeLiveControl: () => ipcRenderer.invoke('live:revoke'),
   decide: (id: string, approved: boolean) => ipcRenderer.invoke('local:decide', {id, approved}),
   videoPropose: (kind: string, plan?: unknown) => ipcRenderer.invoke('video:propose', {kind, plan}),
   videoDecide: (id: string, approved: boolean) => ipcRenderer.invoke('video:decide', {id, approved}),
@@ -92,6 +95,16 @@ const api = Object.freeze({
     const listener = (_event: Electron.IpcRendererEvent, payload: unknown) => handler(payload);
     ipcRenderer.on('wake:event', listener);
     return () => ipcRenderer.removeListener('wake:event', listener);
+  },
+  onLiveEmergencyStop: (handler: () => void) => {
+    const listener = () => handler();
+    ipcRenderer.on('live:emergency-stop', listener);
+    return () => ipcRenderer.removeListener('live:emergency-stop', listener);
+  },
+  onLiveDisplaySelected: (handler: (display: {displayId: string; x: number; y: number; scaleFactor: number; widthDip: number; heightDip: number}) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, payload: {displayId: string; x: number; y: number; scaleFactor: number; widthDip: number; heightDip: number}) => handler(payload);
+    ipcRenderer.on('live:display-selected', listener);
+    return () => ipcRenderer.removeListener('live:display-selected', listener);
   },
   onGlobalPtt: (handler: () => void) => {
     const listener = () => handler();
