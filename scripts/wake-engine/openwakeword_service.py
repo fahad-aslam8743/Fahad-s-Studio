@@ -136,18 +136,24 @@ def main():
                     msg = json.loads(line)
                     cmd = msg.get("command")
                     if cmd == "pause":
-                        paused.set()
                         with state_lock:
+                            paused.set()
                             gate.reset()
                             preroll.clear()
-                        while True:
-                            try:
-                                audio_frames.get_nowait()
-                            except queue.Empty:
-                                break
+                            while True:
+                                try:
+                                    audio_frames.get_nowait()
+                                except queue.Empty:
+                                    break
                         emit("paused")
                     elif cmd == "resume":
-                        paused.clear()
+                        with state_lock:
+                            while True:
+                                try:
+                                    audio_frames.get_nowait()
+                                except queue.Empty:
+                                    break
+                            paused.clear()
                         emit("resumed")
                     elif cmd == "set_threshold":
                         with state_lock:
@@ -201,18 +207,21 @@ def main():
             if paused.is_set() or stopped.is_set():
                 return
             pcm = np.asarray(indata[:, 0] * 32767, dtype=np.int16)
-            try:
-                audio_frames.put_nowait(pcm.copy())
-            except queue.Full:
-                # Drop the oldest stale block and keep the most recent audio.
-                try:
-                    audio_frames.get_nowait()
-                except queue.Empty:
-                    pass
+            with state_lock:
+                if paused.is_set() or stopped.is_set():
+                    return
                 try:
                     audio_frames.put_nowait(pcm.copy())
                 except queue.Full:
-                    pass
+                    # Drop the oldest stale block and keep the most recent audio.
+                    try:
+                        audio_frames.get_nowait()
+                    except queue.Empty:
+                        pass
+                    try:
+                        audio_frames.put_nowait(pcm.copy())
+                    except queue.Full:
+                        pass
                 preroll.clear()
 
         threading.Thread(target=read_commands, daemon=True).start()
