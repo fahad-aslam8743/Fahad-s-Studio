@@ -992,9 +992,9 @@ export default function LiveComputerOperator({
       {!token && <p className="mt-3 text-xs text-amber-200/80">Connect your owner token in Settings to enable live voice and PC control.</p>}
       {!screenReady && !problem && <p className="mt-3 text-xs leading-relaxed text-white/45">One-time setup: choose a monitor in the Windows prompt. After that, say “Hey Jarvis” from anywhere to start a live conversation.</p>}
       {screenReady && (
-        <div className="mt-3 flex items-center gap-2 text-[11px] text-white/50">
-          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-          <span className="font-medium text-emerald-200">Ready for “Hey Jarvis”.</span> Say the wake phrase from any app. Your microphone and desktop are sent to Gemini only while a live session is active.
+        <div className="mt-3 flex items-center gap-2 text-[11px] leading-relaxed text-white/50">
+          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />
+          <span><span className="font-medium text-emerald-200">PC mode enabled.</span> Your desktop is ready. Check the Wake Word panel above for the actual listening status; idle wake detection stays on this PC, and microphone/screen streams reach Gemini only during an active live session.</span>
         </div>
       )}
       {active && (
