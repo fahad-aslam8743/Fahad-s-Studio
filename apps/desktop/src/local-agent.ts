@@ -68,14 +68,6 @@ function registerLiveEmergencyShortcut() {
   }
 }
 
-function needsLiveActionConfirmation(name: Name, args: any): boolean {
-  // A user explicitly enables live PC control for this short session.
-  // Routine pointer movement/clicks become usable without repeated prompts.
-  // Semantic browser/UI button labels and risky keyboard submits still stop for approval.
-  if (name === 'computer_mouse') return false;
-  return needsActionConfirmation(name, args);
-}
-
 async function log(name: string, args: unknown, outcome: string, result: unknown) {
   const dir = app.getPath('userData');
   await mkdir(dir, {recursive: true});
@@ -124,7 +116,7 @@ export function attachLocalAgent() {
   else void app.whenReady().then(registerLiveEmergencyShortcut);
   app.once('will-quit', () => {
     if (liveEmergencyShortcutRegistered) globalShortcut.unregister(liveEmergencyShortcutRegistered);
-    liveEmergencyShortcutRegistered = false;
+    liveEmergencyShortcutRegistered = null;
   });
 
   registerIpcHandler('local:policies', () =>
