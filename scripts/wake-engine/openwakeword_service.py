@@ -115,10 +115,9 @@ def main():
             return 0
 
         gate = WakeGate(args.threshold)
-        # Keep local pre-roll and a short post-wake capture so the command words
-        # spoken after the wake phrase are not lost while the live session connects. It is only emitted after
-        # a local wake detection and is never uploaded by the idle wake service.
-        preroll = deque(maxlen=26)  # about 2.08 seconds at the 16 kHz / 1280-frame callback size
+        # Keep a short local pre-roll. It is emitted only after local wake
+        # detection, and the renderer captures subsequent speech immediately.
+        preroll = deque(maxlen=26)  # about 2.08 seconds at 16 kHz / 1280-frame callback size
         stopped = threading.Event()
         paused = threading.Event()
         paused.clear()
@@ -131,6 +130,7 @@ def main():
                     if cmd == "pause":
                         paused.set()
                         gate.reset()
+                        preroll.clear()
                         emit("paused")
                     elif cmd == "resume":
                         paused.clear()
