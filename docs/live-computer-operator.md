@@ -45,3 +45,6 @@ The Worker needs the existing `APP_TOKEN` and `GEMINI_API_KEY` secrets. Live ses
 ## Validation status
 
 The GitHub Actions workflow builds the UI, runs the UI/Worker/desktop test suites, checks PowerShell scripts, and packages the Windows installer. A real Windows test is still required for wake-word reliability, microphone/speaker routing, monitor mapping, mouse accuracy, and takeover behavior.
+
+
+Live computer actions are declared with `behavior: BLOCKING`: JARVIS sends one native action, waits for the local executor/approval result, and only then allows the model to continue to its next action. This avoids relying on the Live API's non-blocking default for a workflow that must be strictly sequential.
