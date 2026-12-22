@@ -48,3 +48,13 @@ export function isLiveStopCommand(value: unknown): boolean {
   text = text.replace(/^(?:hey\s+)?jarvis[\s,:-]*/i, '').replace(/^please\s+/i, '').trim();
   return /^(?:stop|pause|cancel)\b|^(?:give me control|let me take over|i(?:'|’)ll take over|i am taking over)\b/i.test(text);
 }
+
+export function isLiveSessionCurrent(
+  generation: number,
+  currentGeneration: number,
+  stopped: boolean,
+  ownsSocket: boolean,
+  socketOpen: boolean
+): boolean {
+  return !stopped && generation === currentGeneration && ownsSocket && socketOpen;
+}
