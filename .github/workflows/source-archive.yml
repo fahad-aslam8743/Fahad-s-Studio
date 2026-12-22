@@ -1,0 +1,36 @@
+name: JARVIS source archive
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - '**'
+      - '!**/*.md'
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  source-archive:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout exact release candidate
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 1
+      - name: Create clean source archive
+        shell: bash
+        run: |
+          git archive --format=zip --output=JARVIS-source-release-candidate.zip HEAD
+          unzip -t JARVIS-source-release-candidate.zip
+          ls -lh JARVIS-source-release-candidate.zip
+      - name: Upload source archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: jarvis-source-release-candidate
+          path: JARVIS-source-release-candidate.zip
+          if-no-files-found: error
+          retention-days: 30
