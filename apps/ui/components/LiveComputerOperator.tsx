@@ -1,6 +1,7 @@
 'use client';
 
 import {mapScreenshotPointToScreen} from '../lib/screen-coordinates.ts';
+import {createLiveAudioMessage, createLiveVideoMessage, DEFAULT_GEMINI_LIVE_MODEL, readLiveTranscriptions} from '../lib/gemini-live-protocol.ts';
 
 import {useEffect, useRef, useState} from 'react';
 
@@ -319,7 +320,7 @@ export default function LiveComputerOperator({
     while (queue.length > 0 && socket.bufferedAmount < 450000) {
       const next = queue[0];
       try {
-        socket.send(JSON.stringify({realtimeInput: {mediaChunks: [{mimeType: 'audio/pcm;rate=16000', data: next}]}}));
+        socket.send(JSON.stringify(createLiveAudioMessage(next)));
         queue.shift();
       } catch {
         return;
@@ -334,7 +335,7 @@ export default function LiveComputerOperator({
       flushQueuedMicAudio();
       if (queuedMicChunksRef.current.length === 0 && socket.bufferedAmount < 450000) {
         try {
-          socket.send(JSON.stringify({realtimeInput: {mediaChunks: [{mimeType: 'audio/pcm;rate=16000', data: audio}]}}));
+          socket.send(JSON.stringify(createLiveAudioMessage(audio)));
           return;
         } catch {}
       }
@@ -354,7 +355,9 @@ export default function LiveComputerOperator({
       return;
     }
     micStreamRef.current = stream;
-    const context = new AudioContext({sampleRate: 16000});
+    // Use the device's native mix rate; the PCM encoder converts it to Gemini's 16 kHz input.
+    // Forcing 16 kHz can fail on Windows devices whose audio engine exposes only 44.1/48 kHz.
+    const context = new AudioContext();
     audioContextRef.current = context;
     await context.resume();
     if (generation !== sessionGenerationRef.current || stoppedRef.current) {
@@ -464,7 +467,7 @@ export default function LiveComputerOperator({
         if (!blob || socket.readyState !== WebSocket.OPEN || stoppedRef.current) return;
         const encoded = toBase64(new Uint8Array(await blob.arrayBuffer()));
         if (encoded && socket.bufferedAmount < 650000) {
-          socket.send(JSON.stringify({realtimeInput: {mediaChunks: [{mimeType: 'image/jpeg', data: encoded}]}}));
+          socket.send(JSON.stringify(createLiveVideoMessage(encoded)));
         }
       } catch {
         // Screen observation is best-effort. Keep the voice session responsive.
@@ -622,7 +625,7 @@ export default function LiveComputerOperator({
     }
     const content = message.serverContent || message.server_content || {};
     if (content.interrupted) liveCallbacksRef.current.onInterruptAudio?.();
-    const inputText = message.inputTranscription?.text || message.input_transcription?.text;
+    const {inputText, outputText} = readLiveTranscriptions(message);
     if (inputText) {
       const spoken = String(inputText).trim();
       pushTranscript('user', spoken);
@@ -631,7 +634,6 @@ export default function LiveComputerOperator({
         return;
       }
     }
-    const outputText = message.outputTranscription?.text || message.output_transcription?.text;
     if (outputText) pushTranscript('assistant', String(outputText));
     const modelTurn = content.modelTurn || content.model_turn || {};
     const parts = Array.isArray(modelTurn.parts) ? modelTurn.parts : [];
@@ -779,7 +781,7 @@ export default function LiveComputerOperator({
       };
       socket.send(JSON.stringify({
         setup: {
-          model: session.model || 'models/gemini-3.8-live',
+          model: session.model || DEFAULT_GEMINI_LIVE_MODEL,
           generationConfig: {
             responseModalities: ['AUDIO'],
             speechConfig: {voiceConfig: {prebuiltVoiceConfig: {voiceName: gender === 'female' ? 'Kore' : 'Puck'}}}
@@ -816,7 +818,7 @@ export default function LiveComputerOperator({
       reconnectAttemptsRef.current = 0;
       reconnectingRef.current = false;
       if (preRollAudio) {
-        if (!sendSocket({realtimeInput: {mediaChunks: [{mimeType: 'audio/pcm;rate=16000', data: preRollAudio}]}})) {
+        if (!sendSocket(createLiveAudioMessage(preRollAudio))) {
           throw new Error('The live socket closed before wake audio could be handed off.');
         }
       } else if (reconnect && transcriptRef.current.length > 0 && !sessionResumableRef.current) {
