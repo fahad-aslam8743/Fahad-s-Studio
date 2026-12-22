@@ -47,3 +47,20 @@ test('retains compatibility with providers that place transcription at the top l
     output_transcription: {text: 'hi'}
   }), {inputText: 'hello', outputText: 'hi'});
 });
+
+test('each wake event starts only once, while later events and manual retry remain possible', () => {
+  assert.equal(shouldStartLiveLaunch(7, null, true, false, false), true);
+  assert.equal(shouldStartLiveLaunch(7, 7, true, false, false), false);
+  assert.equal(shouldStartLiveLaunch(8, 7, true, false, false), true);
+  assert.equal(shouldStartLiveLaunch(8, 7, false, false, false), false);
+  assert.equal(shouldStartLiveLaunch(8, 7, true, true, false), false);
+  assert.equal(shouldStartLiveLaunch(8, 7, true, false, true), false);
+});
+
+test('voice stop commands work with or without the Hey Jarvis prefix', () => {
+  for (const phrase of ['stop', 'please stop', 'pause', 'cancel', 'Hey Jarvis, stop', 'JARVIS give me control', "I'll take over", 'let me take over']) {
+    assert.equal(isLiveStopCommand(phrase), true, phrase);
+  }
+  assert.equal(isLiveStopCommand("please don't stop until the download finishes"), false);
+  assert.equal(isLiveStopCommand('open settings'), false);
+});
