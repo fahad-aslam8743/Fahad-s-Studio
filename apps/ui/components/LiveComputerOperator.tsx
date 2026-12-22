@@ -625,6 +625,15 @@ export default function LiveComputerOperator({
     cancelPendingLiveApproval('Pending approval cancelled because the live session is reconnecting');
     reconnectAttemptsRef.current += 1;
     if (reconnectAttemptsRef.current > 3) {
+      // End the exhausted socket cleanly. Otherwise it could still deliver a
+      // late tool call while the UI claims the session is disconnected.
+      stoppedRef.current = true;
+      sessionGenerationRef.current += 1;
+      sessionHandleRef.current = '';
+      sessionResumableRef.current = false;
+      const failedSocket = socketRef.current;
+      socketRef.current = null;
+      try { failedSocket?.close(1012, 'Live reconnect limit reached'); } catch {}
       setProblem('Live connection could not recover. Your screen share remains ready; start live again.');
       setActive(false);
       setWorking(false);
@@ -633,6 +642,7 @@ export default function LiveComputerOperator({
       if (screenTimerRef.current !== null) window.clearInterval(screenTimerRef.current);
       screenTimerRef.current = null;
       liveCallbacksRef.current.onAudioEnd?.();
+      liveCallbacksRef.current.onInterruptAudio?.();
       return;
     }
     reconnectingRef.current = true;
@@ -732,7 +742,7 @@ export default function LiveComputerOperator({
     const cancelled = message.toolCallCancellation?.ids || message.tool_call_cancellation?.ids;
     if (Array.isArray(cancelled)) {
       const pending = pendingResponseRef.current;
-      if (pending && cancelled.includes(pending.callId)) {
+      if (pending && pending.sessionGeneration === generation && cancelled.includes(pending.callId)) {
         const bridge = (window as any).jarvis || (window as any).irfan;
         void Promise.resolve(bridge?.decide?.(pending.id, false)).catch(() => {});
         pendingResponseRef.current = null;
