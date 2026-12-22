@@ -40,7 +40,7 @@ Mouse coordinates produced from the model's resized screenshot are translated ba
 
 ## Runtime configuration
 
-The Worker needs the existing `APP_TOKEN` and `GEMINI_API_KEY` secrets. Live sessions use the Gemini Live API model `models/gemini-3.8-live` through the authenticated `/live/session` and `/live/socket` Worker routes. No Gemini API key is shipped to the desktop renderer.
+The Worker needs the existing `APP_TOKEN` and `GEMINI_API_KEY` secrets. Live sessions use the Gemini Live API model `models/gemini-4-live` through the authenticated `/live/session` and `/live/socket` Worker routes. The Worker selects `models/gemini-4-live` by default for the existing history-seeded legacy WebSocket flow. Set `JARVIS_LIVE_MODEL=models/gemini-live-1` only when the Gemini API project has paid-tier Live API access. The client streams PCM using `realtimeInput.audio` and screen frames using `realtimeInput.video`; it does not use the deprecated `mediaChunks` envelope. No Gemini API key is shipped to the desktop renderer.
 
 ## Validation status
 
