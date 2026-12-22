@@ -28,6 +28,7 @@ type PendingAction = {
   callId: string;
   functionName: string;
   expiresInSeconds: number;
+  sessionGeneration: number;
 };
 
 const LIVE_SYSTEM_RULES = [
@@ -176,16 +177,26 @@ export default function LiveComputerOperator({
     }
   }
 
-  function sendToolResponse(callId: string, functionName: string, response: unknown) {
-    sendSocket({
-      toolResponse: {
-        functionResponses: [{
-          id: callId,
-          name: functionName,
-          response: compactToolResult(response)
-        }]
-      }
-    });
+  function sendToolResponse(
+    callId: string,
+    functionName: string,
+    response: unknown,
+    targetSocket: WebSocket | null = socketRef.current
+  ) {
+    if (!targetSocket || targetSocket.readyState !== WebSocket.OPEN) return;
+    try {
+      targetSocket.send(JSON.stringify({
+        toolResponse: {
+          functionResponses: [{
+            id: callId,
+            name: functionName,
+            response: compactToolResult(response)
+          }]
+        }
+      }));
+    } catch {
+      // A closed/replaced socket must never receive a response from another session.
+    }
   }
 
   function pushTranscript(role: 'user' | 'assistant', text: string) {
@@ -211,6 +222,20 @@ export default function LiveComputerOperator({
     audioContextRef.current = null;
   }
 
+  function cancelPendingLiveApproval(reason: string) {
+    const pending = pendingResponseRef.current;
+    if (!pending) return;
+    pendingResponseRef.current = null;
+    const bridge = (window as any).jarvis || (window as any).irfan;
+    void Promise.resolve(bridge?.decide?.(pending.id, false)).catch(() => {});
+    setPendingAction(null);
+    // A pending approval owns the serial tool lock. An executing native tool
+    // keeps its lock until its own promise settles.
+    activeToolCallRef.current = false;
+    setWorking(false);
+    setLiveStatus(reason);
+  }
+
   async function stopLive(reason = 'Live session stopped', keepScreen = true) {
     stoppedRef.current = true;
     sessionGenerationRef.current += 1;
@@ -221,18 +246,11 @@ export default function LiveComputerOperator({
     startingRef.current = false;
     reconnectingRef.current = false;
     reconnectAttemptsRef.current = 0;
-    activeToolCallRef.current = false;
     sessionHandleRef.current = '';
     sessionResumableRef.current = false;
     if (reconnectTimerRef.current !== null) window.clearTimeout(reconnectTimerRef.current);
     reconnectTimerRef.current = null;
-    if (pendingResponseRef.current) {
-      const pending = pendingResponseRef.current;
-      pendingResponseRef.current = null;
-      const bridge = (window as any).jarvis || (window as any).irfan;
-      try { await bridge?.decide?.(pending.id, false); } catch {}
-      setPendingAction(null);
-    }
+    cancelPendingLiveApproval('Pending action rejected because the live session stopped');
     if (screenTimerRef.current !== null) window.clearInterval(screenTimerRef.current);
     screenTimerRef.current = null;
     clearMicrophone();
@@ -480,65 +498,91 @@ export default function LiveComputerOperator({
     screenTimerRef.current = window.setInterval(() => { void sendFrame(); }, 1000);
   }
 
-  async function executeLiveTool(call: any) {
+  async function executeLiveTool(call: any, generation: number, sessionSocket: WebSocket) {
     const callId = String(call?.id || '');
     const functionName = String(call?.name || '');
     const args = call?.args && typeof call.args === 'object' ? call.args : {};
+    const isCurrent = () => isLiveSessionCurrent(
+      generation,
+      sessionGenerationRef.current,
+      stoppedRef.current,
+      socketRef.current === sessionSocket && !reconnectingRef.current,
+      sessionSocket.readyState === WebSocket.OPEN
+    );
+    const respond = (response: unknown) => sendToolResponse(callId, functionName, response, sessionSocket);
+
+    if (!isCurrent()) return;
     if (activeToolCallRef.current || pendingResponseRef.current) {
-      sendToolResponse(callId, functionName, {status: 'error', retryable: false, message: 'Another computer action is already awaiting completion or approval.'});
+      respond({status: 'error', retryable: false, message: 'Another computer action is already awaiting completion or approval.'});
       return;
     }
+
     activeToolCallRef.current = true;
-    if (!callId || functionName !== 'computer_action') {
-      if (callId) sendToolResponse(callId, functionName, {status: 'error', retryable: false, message: 'Unsupported function call.'});
-      activeToolCallRef.current = false;
-      return;
-    }
-    const toolName = String(args.name || '');
-    let toolArgs: unknown = {};
+    let keepLockForApproval = false;
     try {
-      const raw = args.argumentsJson ?? args.arguments_json ?? '{}';
-      toolArgs = typeof raw === 'string' ? JSON.parse(raw) : raw;
-      if (!toolArgs || typeof toolArgs !== 'object' || Array.isArray(toolArgs)) throw new Error('Tool arguments must be a JSON object.');
-      if (toolName === 'computer_mouse' && (toolArgs as any).action !== 'scroll') {
-        const point = toolArgs as {x?: unknown; y?: unknown; action?: string};
-        const display = displayOriginRef.current;
-        const frame = lastFrameSizeRef.current;
-        if (!display || !frame) throw new Error('JARVIS has not mapped the selected monitor yet. Stop and share the screen again.');
-        const nativePoint = mapScreenshotPointToScreen({
-          x: Number(point.x),
-          y: Number(point.y),
-          frameWidth: frame.width,
-          frameHeight: frame.height,
-          sourceWidth: frame.sourceWidth,
-          sourceHeight: frame.sourceHeight,
-          originX: display.x,
-          originY: display.y
-        });
-        toolArgs = {...point, ...nativePoint};
+      if (!callId || functionName !== 'computer_action') {
+        if (callId) respond({status: 'error', retryable: false, message: 'Unsupported function call.'});
+        return;
       }
-    } catch (error: any) {
-      sendToolResponse(callId, functionName, {status: 'error', retryable: false, message: String(error?.message || 'Invalid arguments')});
-      activeToolCallRef.current = false;
-      return;
-    }
-    const catalog = catalogRef.current;
-    const tool = catalog.find(item => item.name === toolName);
-    if (!tool || tool.risk === 'BLOCKED' || ['computer_screen', 'screenshot', 'clipboard_read', 'clipboard_write'].includes(toolName)) {
-      sendToolResponse(callId, functionName, {status: 'blocked', retryable: false, message: 'That local tool is not available in live mode.'});
-      activeToolCallRef.current = false;
-      return;
-    }
-    const bridge = (window as any).jarvis || (window as any).irfan;
-    if (!bridge?.proposeLive || !grantRef.current) {
-      sendToolResponse(callId, functionName, {status: 'error', retryable: false, message: 'Live PC control is no longer authorized.'});
-      activeToolCallRef.current = false;
-      return;
-    }
-    setWorking(true);
-    setLiveStatus('Using ' + toolName.replace(/_/g, ' ') + '…');
-    try {
+
+      const toolName = String(args.name || '');
+      let toolArgs: unknown = {};
+      try {
+        const raw = args.argumentsJson ?? args.arguments_json ?? '{}';
+        toolArgs = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        if (!toolArgs || typeof toolArgs !== 'object' || Array.isArray(toolArgs)) {
+          throw new Error('Tool arguments must be a JSON object.');
+        }
+        if (toolName === 'computer_mouse' && (toolArgs as any).action !== 'scroll') {
+          const point = toolArgs as {x?: unknown; y?: unknown; action?: string};
+          const display = displayOriginRef.current;
+          const frame = lastFrameSizeRef.current;
+          if (!display || !frame) {
+            throw new Error('JARVIS has not mapped the selected monitor yet. Stop and share the screen again.');
+          }
+          const nativePoint = mapScreenshotPointToScreen({
+            x: Number(point.x),
+            y: Number(point.y),
+            frameWidth: frame.width,
+            frameHeight: frame.height,
+            sourceWidth: frame.sourceWidth,
+            sourceHeight: frame.sourceHeight,
+            originX: display.x,
+            originY: display.y
+          });
+          toolArgs = {...point, ...nativePoint};
+        }
+      } catch (error: any) {
+        respond({status: 'error', retryable: false, message: String(error?.message || 'Invalid arguments')});
+        return;
+      }
+
+      const catalog = catalogRef.current;
+      const tool = catalog.find(item => item.name === toolName);
+      if (!tool || tool.risk === 'BLOCKED' || ['computer_screen', 'screenshot', 'clipboard_read', 'clipboard_write'].includes(toolName)) {
+        respond({status: 'blocked', retryable: false, message: 'That local tool is not available in live mode.'});
+        return;
+      }
+
+      const bridge = (window as any).jarvis || (window as any).irfan;
+      if (!bridge?.proposeLive || !grantRef.current) {
+        respond({status: 'error', retryable: false, message: 'Live PC control is no longer authorized.'});
+        return;
+      }
+      if (!isCurrent()) return;
+
+      setWorking(true);
+      setLiveStatus('Using ' + toolName.replace(/_/g, ' ') + '…');
       const proposal = await bridge.proposeLive(grantRef.current, toolName, toolArgs);
+
+      // Never leak results from an old socket into a newly opened session.
+      if (!isCurrent()) {
+        if (proposal?.status === 'confirmation_required' && proposal.id) {
+          void Promise.resolve(bridge.decide?.(proposal.id, false)).catch(() => {});
+        }
+        return;
+      }
+
       if (proposal?.status === 'confirmation_required') {
         const pending: PendingAction = {
           id: proposal.id,
@@ -546,34 +590,39 @@ export default function LiveComputerOperator({
           args: proposal.args ?? toolArgs,
           callId,
           functionName,
-          expiresInSeconds: Number(proposal.expiresInSeconds || 60)
+          expiresInSeconds: Number(proposal.expiresInSeconds || 60),
+          sessionGeneration: generation
         };
         pendingResponseRef.current = pending;
         setPendingAction(pending);
-        // Keep the serialized tool gate locked until the user approves or declines.
+        keepLockForApproval = true;
         setWorking(false);
         setLiveStatus('Waiting for your approval');
         return;
       }
+
       if (proposal?.status === 'blocked') {
-        sendToolResponse(callId, functionName, {status: 'blocked', message: proposal.reason || 'Blocked by local safety policy.'});
+        respond({status: 'blocked', message: proposal.reason || 'Blocked by local safety policy.'});
       } else {
-        sendToolResponse(callId, functionName, {status: 'success', result: compactToolResult(proposal?.result ?? proposal)});
+        respond({status: 'success', result: compactToolResult(proposal?.result ?? proposal)});
       }
-      activeToolCallRef.current = false;
       setWorking(false);
       setLiveStatus('Live and listening');
     } catch (error: any) {
-      sendToolResponse(callId, functionName, {status: 'error', retryable: false, message: String(error?.message || error)});
-      activeToolCallRef.current = false;
-      setWorking(false);
-      setProblem(String(error?.message || error));
-      setLiveStatus('Action failed');
+      if (isCurrent()) {
+        respond({status: 'error', retryable: false, message: String(error?.message || error)});
+        setWorking(false);
+        setProblem(String(error?.message || error));
+        setLiveStatus('Action failed');
+      }
+    } finally {
+      if (!keepLockForApproval) activeToolCallRef.current = false;
     }
   }
 
   function scheduleReconnect(reason: string) {
     if (stoppedRef.current || !activeRef.current || reconnectingRef.current) return;
+    cancelPendingLiveApproval('Pending approval cancelled because the live session is reconnecting');
     reconnectAttemptsRef.current += 1;
     if (reconnectAttemptsRef.current > 3) {
       setProblem('Live connection could not recover. Your screen share remains ready; start live again.');
@@ -597,7 +646,16 @@ export default function LiveComputerOperator({
     }, delay);
   }
 
-  function handleServerMessage(raw: unknown) {
+  function handleServerMessage(raw: unknown, generation: number, sessionSocket: WebSocket) {
+    if (!isLiveSessionCurrent(
+      generation,
+      sessionGenerationRef.current,
+      stoppedRef.current,
+      socketRef.current === sessionSocket && !reconnectingRef.current,
+      sessionSocket.readyState === WebSocket.OPEN
+    )) return;
+    const respond = (callId: string, name: string, response: unknown) =>
+      sendToolResponse(callId, name, response, sessionSocket);
     let message: any;
     try {
       message = typeof raw === 'string' ? JSON.parse(raw) : JSON.parse(String(raw));
@@ -630,7 +688,7 @@ export default function LiveComputerOperator({
     if (inputText) {
       const spoken = String(inputText).trim();
       pushTranscript('user', spoken);
-      if (/^(?:stop|pause|cancel)\b|^(?:give me control|i(?:'|’)ll take over|let me take over)\b/i.test(spoken)) {
+      if (isLiveStopCommand(spoken)) {
         void stopLive('Live PC control paused by voice');
         return;
       }
@@ -652,14 +710,14 @@ export default function LiveComputerOperator({
     if (Array.isArray(calls) && calls.length > 0) {
       if (calls.length !== 1 || activeToolCallRef.current || pendingResponseRef.current) {
         for (const call of calls) {
-          sendToolResponse(String(call?.id || ''), String(call?.name || ''), {
+          respond(String(call?.id || ''), String(call?.name || ''), {
             status: 'error',
             retryable: false,
             message: 'Only one computer action can run at a time. Inspect the latest result and request one action in the next turn.'
           });
         }
       } else {
-        void executeLiveTool(calls[0]);
+        void executeLiveTool(calls[0], generation, sessionSocket);
       }
     }
     const resume = message.sessionResumptionUpdate || message.session_resumption_update;
@@ -676,7 +734,7 @@ export default function LiveComputerOperator({
       const pending = pendingResponseRef.current;
       if (pending && cancelled.includes(pending.callId)) {
         const bridge = (window as any).jarvis || (window as any).irfan;
-        void bridge?.decide?.(pending.id, false).catch(() => {});
+        void Promise.resolve(bridge?.decide?.(pending.id, false)).catch(() => {});
         pendingResponseRef.current = null;
         activeToolCallRef.current = false;
         setPendingAction(null);
@@ -740,7 +798,7 @@ export default function LiveComputerOperator({
       const socket = new WebSocket(wsUrl.toString());
       socket.binaryType = 'arraybuffer';
       socketRef.current = socket;
-      socket.onmessage = event => handleServerMessage(event.data);
+      socket.onmessage = event => handleServerMessage(event.data, generation, socket);
       socket.onerror = () => {
         setupRejectRef.current?.(new Error('The live voice connection failed.'));
       };
@@ -886,6 +944,20 @@ export default function LiveComputerOperator({
     if (!pending) return;
     setWorking(true);
     const bridge = (window as any).jarvis || (window as any).irfan;
+    if (
+      pending.sessionGeneration !== sessionGenerationRef.current ||
+      stoppedRef.current ||
+      reconnectingRef.current ||
+      socketRef.current?.readyState !== WebSocket.OPEN
+    ) {
+      pendingResponseRef.current = null;
+      setPendingAction(null);
+      activeToolCallRef.current = false;
+      void Promise.resolve(bridge?.decide?.(pending.id, false)).catch(() => {});
+      setWorking(false);
+      setLiveStatus('Approval cancelled because the live session is no longer active');
+      return;
+    }
     try {
       const decision = await bridge?.decide?.(pending.id, approved);
       pendingResponseRef.current = null;
