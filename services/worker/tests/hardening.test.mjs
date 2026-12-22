@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import worker, {createLiveTicket, verifyLiveTicket} from '../src/index.js';
+import worker, {createLiveTicket, verifyLiveTicket, resolveLiveModel} from '../src/index.js';
 import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {resolve, dirname} from 'node:path';
@@ -179,7 +179,7 @@ test('scheduler list and due-task endpoints fail closed when database is missing
 });
 
 
-test('live tickets are signed, scoped, and bound to their app origin', async () => {
+test('live model defaults to the supported legacy model and validates explicit overrides', () => {\n  assert.equal(resolveLiveModel({}), 'models/gemini-4-live');\n  assert.equal(resolveLiveModel({JARVIS_LIVE_MODEL: 'models/gemini-live-1'}), 'models/gemini-live-1');\n  assert.equal(resolveLiveModel({JARVIS_LIVE_MODEL: 'gemini-live-1'}), 'models/gemini-live-1');\n  assert.equal(resolveLiveModel({JARVIS_LIVE_MODEL: 'https://attacker.example'}), 'models/gemini-4-live');\n});\n\ntest('live tickets are signed, scoped, and bound to their app origin', async () => {
   const now = 1_800_000_000_000;
   const ticket = await createLiveTicket(baseEnv, 'jarvis://studio', 'owner', 45, now);
   const claims = await verifyLiveTicket(baseEnv, ticket, now + 1000);
@@ -229,7 +229,7 @@ test('live session tickets require owner authentication and are bound to the des
   const payload = await issued.json();
   assert.equal(payload.expiresInSeconds, 45);
   assert.equal(payload.websocketPath, '/live/socket');
-  assert.equal(payload.model, 'models/gemini-3.8-live');
+  assert.equal(payload.model, 'models/gemini-4-live');
   const claims = await verifyLiveTicket(baseEnv, payload.ticket);
   assert.equal(claims?.origin, 'jarvis://studio');
   assert.equal(claims?.sub, 'owner');
