@@ -942,43 +942,48 @@ export default function LiveComputerOperator({
   async function approvePending(approved: boolean) {
     const pending = pendingResponseRef.current;
     if (!pending) return;
-    setWorking(true);
+    const sessionSocket = socketRef.current;
+    const generation = pending.sessionGeneration;
+    const isCurrent = () => Boolean(sessionSocket) && isLiveSessionCurrent(
+      generation,
+      sessionGenerationRef.current,
+      stoppedRef.current,
+      socketRef.current === sessionSocket && !reconnectingRef.current,
+      sessionSocket!.readyState === WebSocket.OPEN
+    );
     const bridge = (window as any).jarvis || (window as any).irfan;
-    if (
-      pending.sessionGeneration !== sessionGenerationRef.current ||
-      stoppedRef.current ||
-      reconnectingRef.current ||
-      socketRef.current?.readyState !== WebSocket.OPEN
-    ) {
-      pendingResponseRef.current = null;
-      setPendingAction(null);
-      activeToolCallRef.current = false;
-      void Promise.resolve(bridge?.decide?.(pending.id, false)).catch(() => {});
-      setWorking(false);
-      setLiveStatus('Approval cancelled because the live session is no longer active');
+
+    if (!isCurrent()) {
+      cancelPendingLiveApproval('Approval cancelled because the live session is no longer active');
       return;
     }
+
+    // Remove the pending card before executing the decision. Once the user has
+    // explicitly approved, a disconnect must not issue a second contradictory
+    // rejection; it only suppresses delivery of the stale result to a new socket.
+    pendingResponseRef.current = null;
+    setPendingAction(null);
+    setWorking(true);
     try {
       const decision = await bridge?.decide?.(pending.id, approved);
-      pendingResponseRef.current = null;
-      setPendingAction(null);
-      if (approved && decision?.status === 'completed') {
-        sendToolResponse(pending.callId, pending.functionName, {status: 'success', result: compactToolResult(decision.result)});
-        setLiveStatus('Approved action completed · listening');
-      } else {
-        sendToolResponse(pending.callId, pending.functionName, {status: 'rejected', retryable: false, message: 'The user declined this action. Do not retry or attempt an alternative submission.'});
-        setLiveStatus('Action declined · listening');
+      if (isCurrent()) {
+        if (approved && decision?.status === 'completed') {
+          sendToolResponse(pending.callId, pending.functionName, {status: 'success', result: compactToolResult(decision.result)}, sessionSocket);
+          setLiveStatus('Approved action completed · listening');
+        } else {
+          sendToolResponse(pending.callId, pending.functionName, {status: 'rejected', retryable: false, message: 'The user declined this action. Do not retry or attempt an alternative submission.'}, sessionSocket);
+          setLiveStatus('Action declined · listening');
+        }
       }
-      activeToolCallRef.current = false;
     } catch (error: any) {
-      sendToolResponse(pending.callId, pending.functionName, {status: 'error', retryable: false, message: String(error?.message || error)});
-      activeToolCallRef.current = false;
-      pendingResponseRef.current = null;
-      setPendingAction(null);
-      setProblem(String(error?.message || error));
-      setLiveStatus('Approval failed');
+      if (isCurrent()) {
+        sendToolResponse(pending.callId, pending.functionName, {status: 'error', retryable: false, message: String(error?.message || error)}, sessionSocket);
+        setProblem(String(error?.message || error));
+        setLiveStatus('Approval failed');
+      }
     } finally {
-      setWorking(false);
+      activeToolCallRef.current = false;
+      if (isCurrent()) setWorking(false);
     }
   }
 
