@@ -4,7 +4,9 @@ import {
   createLiveAudioMessage,
   createLiveVideoMessage,
   DEFAULT_GEMINI_LIVE_MODEL,
-  readLiveTranscriptions
+  isLiveStopCommand,
+  readLiveTranscriptions,
+  shouldStartLiveLaunch
 } from '../lib/gemini-live-protocol.ts';
 
 test('Live API audio uses the current realtimeInput.audio envelope', () => {
