@@ -28,3 +28,21 @@ export function readLiveTranscriptions(rawMessage: unknown): {inputText: string;
     outputText: typeof output.text === 'string' ? output.text : ''
   };
 }
+
+export function shouldStartLiveLaunch(
+  launchId: number | null | undefined,
+  lastStartedLaunchId: number | null,
+  screenReady: boolean,
+  active: boolean,
+  starting: boolean
+): boolean {
+  return launchId !== null && launchId !== undefined &&
+    launchId !== lastStartedLaunchId && screenReady && !active && !starting;
+}
+
+export function isLiveStopCommand(value: unknown): boolean {
+  let text = String(value ?? '').trim();
+  if (!text) return false;
+  text = text.replace(/^(?:hey\s+)?jarvis[\s,:-]*/i, '').replace(/^please\s+/i, '').trim();
+  return /^(?:stop|pause|cancel)\b|^(?:give me control|let me take over|i(?:'|’)ll take over|i am taking over)\b/i.test(text);
+}
