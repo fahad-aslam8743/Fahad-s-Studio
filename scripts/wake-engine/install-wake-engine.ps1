@@ -90,7 +90,7 @@ if (-not $found) {
 }
 if (-not $found) {
     Write-Host 'Python 3.10-3.12 (64-bit) was not found or could not be downloaded automatically.' -ForegroundColor Yellow
-    Write-Host 'Built-in Web Audio wake detection is active now. To use openWakeWord offline ONNX, download and install Python 3.11 from python.org (ensure "Add to PATH" is ticked).' -ForegroundColor Cyan
+    Write-Host 'The local wake engine is not installed, so Hey Jarvis is not listening yet. Push-to-Talk (Alt+M) remains available. Install Python 3.11 from python.org (ensure "Add to PATH" is ticked), then retry Install Local Wake.' -ForegroundColor Cyan
     exit 1
 }
 

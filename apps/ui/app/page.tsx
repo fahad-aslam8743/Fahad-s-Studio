@@ -5,6 +5,7 @@ import Wave from '../components/Wave';
 import EmailPanel from '../components/EmailPanel';
 import VideoPanel from '../components/VideoPanel';
 import WakeWord from '../components/WakeWord';
+import LiveComputerOperator from '../components/LiveComputerOperator';
 import DevicesPanel from '../components/DevicesPanel';
 import DesktopPermissions from '../components/DesktopPermissions';
 import RemoteInbox from '../components/RemoteInbox';
@@ -189,6 +190,10 @@ export default function Home() {
   const [tab, setTab] = useState<'console' | 'perf' | 'notifs' | 'personas' | 'scheduler' | 'email' | 'video' | 'devices' | 'whatsapp' | 'settings' | 'devtools'>('console');
   const [policies, setPolicies] = useState<Array<{name: string; risk: string; minimum: string}>>([]);
   const [showSetup, setShowSetup] = useState(false);
+  const [liveReady, setLiveReady] = useState(false);
+  const [liveActive, setLiveActive] = useState(false);
+  const [liveLaunch, setLiveLaunch] = useState<{id: number; event: any} | null>(null);
+  const liveLaunchCounterRef = useRef(0);
   const [voiceMode, setVoiceMode] = useState<'local' | 'cloud'>('local');
   const speechQueueRef = useRef<Array<{
     text: string;
@@ -242,6 +247,7 @@ export default function Home() {
   const utterance = useRef<HTMLAudioElement | null>(null);
   const stop = useRef<AbortController | null>(null);
   const streamerRef = useRef<AudioStreamer | null>(null);
+  const liveAudioStreamStartedRef = useRef(false);
   const ttsAbortRef = useRef<AbortController | null>(null);
   const lastSpokenUtteranceRef = useRef<string>('');
   const recentSpokenPhrasesRef = useRef<string[]>([]);
@@ -1680,41 +1686,40 @@ export default function Home() {
       <div className="scan absolute inset-0" />
       
       {/* Header bar */}
-      <header className="flex flex-wrap justify-between items-center gap-3 mb-5 border-b border-cyan-900/60 pb-4">
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-full bg-cyan-950 border border-cyan-400 flex items-center justify-center shadow-[0_0_15px_rgba(0,234,255,0.4)]">
-            <span className="text-cyan-300 font-extrabold text-sm tracking-tighter">J</span>
+      <header className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.08] pb-5">
+        <div className="flex items-center gap-3.5">
+          <div className="flex h-10 w-10 items-center justify-center rounded-2xl border border-emerald-300/20 bg-emerald-300/[0.08]">
+            <span className="text-lg font-semibold tracking-tight text-emerald-200">J</span>
           </div>
           <div>
-            <h1 className="text-2xl lg:text-3xl font-extrabold tracking-widest bg-clip-text text-transparent bg-gradient-to-r from-cyan-400 via-sky-300 to-blue-500 glow">
-              JARVIS HUD <span className="text-xs text-cyan-300 font-normal px-2 py-0.5 rounded bg-cyan-950 border border-cyan-700/60 ml-2">v3.0</span>
-            </h1>
-            <p className="text-[11px] text-cyan-400/80 tracking-wider">Windows 10/11 Holographic Assistant • Desktop Studio</p>
+            <div className="flex items-center gap-2">
+              <h1 className="text-xl font-semibold tracking-tight text-white">JARVIS</h1>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300/15 bg-emerald-300/[0.07] px-2 py-0.5 text-[10px] font-medium text-emerald-200/85">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-300" />
+                Desktop assistant
+              </span>
+            </div>
+            <p className="mt-0.5 text-xs text-slate-400">Your computer, ready when you are.</p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
-          {/* Window control buttons */}
+        <div className="flex flex-wrap items-center gap-3">
           {typeof window !== 'undefined' && (window.jarvis || window.irfan) && (
-            <div className="flex gap-1 mr-2 border-r border-cyan-900/60 pr-2">
-              <button className="px-2 py-1 rounded bg-cyan-950/60 hover:bg-cyan-900 text-cyan-300 text-xs border border-cyan-800" onClick={minimizeDesktop} title="Minimize JARVIS Window">
-                🗕
-              </button>
-              <button className="px-2 py-1 rounded bg-cyan-950/60 hover:bg-cyan-900 text-cyan-300 text-xs border border-cyan-800" onClick={maximizeDesktop} title="Maximize JARVIS Window">
-                🗖
-              </button>
+            <div className="flex gap-1 border-r border-white/10 pr-3">
+              <button className="rounded-lg border border-white/10 px-2.5 py-1.5 text-xs text-slate-400 transition hover:bg-white/5 hover:text-white" onClick={minimizeDesktop} title="Minimize JARVIS Window" aria-label="Minimize JARVIS">−</button>
+              <button className="rounded-lg border border-white/10 px-2.5 py-1.5 text-xs text-slate-400 transition hover:bg-white/5 hover:text-white" onClick={maximizeDesktop} title="Maximize JARVIS Window" aria-label="Maximize JARVIS">□</button>
             </div>
           )}
 
-          <nav className="flex gap-1.5 flex-wrap" aria-label="JARVIS workspaces">
+          <nav className="flex flex-wrap gap-1.5" aria-label="JARVIS workspaces">
             {[
-              {id: 'console', label: 'Console', active: tab === 'console', action: () => setTab('console')},
+              {id: 'console', label: 'Home', active: tab === 'console', action: () => setTab('console')},
               {id: 'studio', label: 'Studio', active: tab === 'video', action: () => setTab('video')},
               {id: 'connect', label: 'Connect', active: ['email', 'whatsapp', 'devices'].includes(tab), action: () => setTab('email')},
               {id: 'activity', label: 'Activity', active: ['perf', 'notifs', 'scheduler'].includes(tab), action: () => setTab('perf')},
-              {id: 'system', label: 'System', active: ['settings', 'personas', 'devtools'].includes(tab), action: () => { setTab('settings'); void reload(); }}
+              {id: 'system', label: 'Settings', active: ['settings', 'personas', 'devtools'].includes(tab), action: () => { setTab('settings'); void reload(); }}
             ].map(item => (
-              <button key={item.id} type="button" className={`btn min-h-9 px-3 text-xs tracking-wide ${item.active ? 'border-cyan-400 text-cyan-100 bg-cyan-950/70 shadow-[0_0_14px_rgba(0,210,255,0.16)]' : 'border-cyan-900/50 text-slate-400'}`} onClick={item.action}>
+              <button key={item.id} type="button" className={`btn min-h-9 px-3 text-xs ${item.active ? 'border-emerald-300/30 bg-emerald-300/10 text-emerald-100' : 'text-slate-400'}`} onClick={item.action}>
                 {item.label}
               </button>
             ))}
@@ -1726,7 +1731,15 @@ export default function Home() {
       {!isMobileApp && typeof window !== 'undefined' && Boolean(window.jarvis || window.irfan) && (
         <div className="mb-4">
           <WakeWord
-            paused={speaking || Boolean(audioStateMachineRef.current?.isSpeakingOrDraining())}
+            paused={speaking || liveActive || Boolean(audioStateMachineRef.current?.isSpeakingOrDraining())}
+            liveReady={liveReady}
+            onLiveWake={event => {
+              const native = (window as any).jarvis || (window as any).irfan;
+              void native?.maximizeWindow?.();
+              void native?.showAndFocus?.();
+              liveLaunchCounterRef.current += 1;
+              setLiveLaunch({id: liveLaunchCounterRef.current, event});
+            }}
             currentPhrase={wakePhrase}
             lastAssistantUtterance={lastSpokenUtteranceRef.current}
             onPhraseChange={value => setWakePhrase(value)}
@@ -1757,6 +1770,41 @@ export default function Home() {
               });
             }}
             language={language === 'ur' ? 'ur-PK' : language === 'hi' ? 'hi-IN' : 'en-US'}
+          />
+          <LiveComputerOperator
+            apiUrl={apiUrl}
+            token={token}
+            gender={gender}
+            launch={liveLaunch}
+            onReadyChange={setLiveReady}
+            onActiveChange={active => {
+              setLiveActive(active);
+              if (active) interrupt();
+            }}
+            onAudioChunk={base64 => {
+              const audio = getStreamer();
+              if (!liveAudioStreamStartedRef.current) {
+                liveAudioStreamStartedRef.current = true;
+                audio.beginStream();
+              }
+              audio.queuePcmBase64(base64);
+            }}
+            onAudioEnd={() => {
+              if (liveAudioStreamStartedRef.current) {
+                liveAudioStreamStartedRef.current = false;
+                getStreamer().endStream();
+              }
+            }}
+            onInterruptAudio={() => {
+              liveAudioStreamStartedRef.current = false;
+              getStreamer().stop();
+            }}
+            onTranscript={(role, content) => {
+              // Keep raw voice transcripts in the local live panel only; do not
+              // duplicate potentially sensitive speech in general telemetry.
+              addTelemetry('[LIVE ' + role.toUpperCase() + '] transcript received (' + content.length + ' chars)');
+            }}
+            onTelemetry={addTelemetry}
           />
         </div>
       )}

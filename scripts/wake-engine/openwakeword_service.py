@@ -1,19 +1,28 @@
 #!/usr/bin/env python3
 """Local openWakeWord sidecar. Idle microphone samples never leave this process."""
 import argparse
+import base64
 import json
 import os
+import queue
 import sys
 import threading
 import time
+from collections import deque
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from wake_gate import WakeGate
 
 
+_emit_lock = threading.Lock()
+
+
 def emit(event, **data):
-    print(json.dumps({"event": event, **data}, ensure_ascii=False), flush=True)
+    payload = json.dumps({"event": event, **data}, ensure_ascii=False)
+    with _emit_lock:
+        sys.stdout.write(payload + "\n")
+        sys.stdout.flush()
 
 
 def input_device_candidates(sd, requested=None):
@@ -113,6 +122,10 @@ def main():
             return 0
 
         gate = WakeGate(args.threshold)
+        # Keep the PortAudio callback lightweight; inference runs on a worker.
+        audio_frames = queue.Queue(maxsize=32)  # bounded to about 2.56 seconds
+        state_lock = threading.Lock()
+        preroll = deque(maxlen=26)  # about 2.08 seconds at 16 kHz / 1280-frame callback size
         stopped = threading.Event()
         paused = threading.Event()
         paused.clear()
@@ -123,14 +136,28 @@ def main():
                     msg = json.loads(line)
                     cmd = msg.get("command")
                     if cmd == "pause":
-                        paused.set()
-                        gate.reset()
+                        with state_lock:
+                            paused.set()
+                            gate.reset()
+                            preroll.clear()
+                            while True:
+                                try:
+                                    audio_frames.get_nowait()
+                                except queue.Empty:
+                                    break
                         emit("paused")
                     elif cmd == "resume":
-                        paused.clear()
+                        with state_lock:
+                            while True:
+                                try:
+                                    audio_frames.get_nowait()
+                                except queue.Empty:
+                                    break
+                            paused.clear()
                         emit("resumed")
                     elif cmd == "set_threshold":
-                        value = gate.set_threshold(msg.get("threshold"))
+                        with state_lock:
+                            value = gate.set_threshold(msg.get("threshold"))
                         emit("threshold", value=value)
                     elif cmd == "stop":
                         stopped.set()
@@ -139,18 +166,65 @@ def main():
                     continue
             stopped.set()
 
+        def process_audio_frames():
+            while not stopped.is_set():
+                try:
+                    pcm = audio_frames.get(timeout=0.2)
+                except queue.Empty:
+                    continue
+                if paused.is_set() or stopped.is_set():
+                    continue
+                try:
+                    scores = model.predict(pcm)
+                    score = float(scores.get(model_name, 0.0))
+                except Exception as exc:
+                    emit("error", code="WAKE_INFERENCE_FAILED", message=str(exc))
+                    stopped.set()
+                    break
+                wake_payload = None
+                with state_lock:
+                    if paused.is_set() or stopped.is_set():
+                        continue
+                    preroll.append(pcm.copy())
+                    if gate.update(score, time.monotonic()):
+                        buffered = np.concatenate(tuple(preroll)) if preroll else pcm
+                        audio_base64 = base64.b64encode(buffered.astype('<i2', copy=False).tobytes()).decode('ascii')
+                        wake_payload = {
+                            "score": round(score, 3),
+                            "model": model_name,
+                            "audioBase64": audio_base64,
+                            "sampleRate": 16000,
+                            "channels": 1,
+                            "durationMs": round(len(buffered) * 1000 / 16000),
+                        }
+                        preroll.clear()
+                if wake_payload:
+                    emit("wake", **wake_payload)
+
         def audio_callback(indata, frames, timing, status):
             if status:
                 emit("audio_status", message=str(status))
             if paused.is_set() or stopped.is_set():
                 return
             pcm = np.asarray(indata[:, 0] * 32767, dtype=np.int16)
-            scores = model.predict(pcm)
-            score = float(scores.get(model_name, 0.0))
-            if gate.update(score, time.monotonic()):
-                emit("wake", score=round(score, 3), model=model_name)
+            with state_lock:
+                if paused.is_set() or stopped.is_set():
+                    return
+                try:
+                    audio_frames.put_nowait(pcm.copy())
+                except queue.Full:
+                    # Drop the oldest stale block and keep the most recent audio.
+                    try:
+                        audio_frames.get_nowait()
+                    except queue.Empty:
+                        pass
+                    try:
+                        audio_frames.put_nowait(pcm.copy())
+                    except queue.Full:
+                        pass
 
         threading.Thread(target=read_commands, daemon=True).start()
+        threading.Thread(target=process_audio_frames, name="wake-inference", daemon=True).start()
 
         try:
             candidates = input_device_candidates(sd, args.device)
