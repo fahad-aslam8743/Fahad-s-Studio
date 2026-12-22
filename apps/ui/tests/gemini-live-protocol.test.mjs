@@ -6,6 +6,7 @@ import {
   DEFAULT_GEMINI_LIVE_MODEL,
   LIVE_FUNCTION_CALL_BEHAVIOR,
   isLiveStopCommand,
+  isLiveSessionCurrent,
   readLiveTranscriptions,
   shouldStartLiveLaunch
 } from '../lib/gemini-live-protocol.ts';
@@ -70,4 +71,12 @@ test('voice stop commands work with or without the Hey Jarvis prefix', () => {
 
 test('native computer tool calls are blocking so JARVIS waits for each action result', () => {
   assert.equal(LIVE_FUNCTION_CALL_BEHAVIOR, 'BLOCKING');
+});
+
+test('stale or closed live sessions cannot deliver messages or tool results into a replacement session', () => {
+  assert.equal(isLiveSessionCurrent(3, 3, false, true, true), true);
+  assert.equal(isLiveSessionCurrent(2, 3, false, true, true), false);
+  assert.equal(isLiveSessionCurrent(3, 3, true, true, true), false);
+  assert.equal(isLiveSessionCurrent(3, 3, false, false, true), false);
+  assert.equal(isLiveSessionCurrent(3, 3, false, true, false), false);
 });
