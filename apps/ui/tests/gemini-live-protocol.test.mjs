@@ -4,6 +4,7 @@ import {
   createLiveAudioMessage,
   createLiveVideoMessage,
   DEFAULT_GEMINI_LIVE_MODEL,
+  LIVE_FUNCTION_CALL_BEHAVIOR,
   isLiveStopCommand,
   readLiveTranscriptions,
   shouldStartLiveLaunch
@@ -65,4 +66,8 @@ test('voice stop commands work with or without the Hey Jarvis prefix', () => {
   }
   assert.equal(isLiveStopCommand("please don't stop until the download finishes"), false);
   assert.equal(isLiveStopCommand('open settings'), false);
+});
+
+test('native computer tool calls are blocking so JARVIS waits for each action result', () => {
+  assert.equal(LIVE_FUNCTION_CALL_BEHAVIOR, 'BLOCKING');
 });
