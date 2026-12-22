@@ -1,7 +1,7 @@
 'use client';
 
 import {mapScreenshotPointToScreen} from '../lib/screen-coordinates.ts';
-import {createLiveAudioMessage, createLiveVideoMessage, DEFAULT_GEMINI_LIVE_MODEL, readLiveTranscriptions} from '../lib/gemini-live-protocol.ts';
+import {createLiveAudioMessage, createLiveVideoMessage, DEFAULT_GEMINI_LIVE_MODEL, isLiveStopCommand, readLiveTranscriptions, shouldStartLiveLaunch} from '../lib/gemini-live-protocol.ts';
 
 import {useEffect, useRef, useState} from 'react';
 
@@ -124,6 +124,7 @@ export default function LiveComputerOperator({
   const setupRejectRef = useRef<((error: Error) => void) | null>(null);
   const pendingResponseRef = useRef<PendingAction | null>(null);
   const startingRef = useRef(false);
+  const lastStartedLaunchRef = useRef<number | null>(null);
   const stoppedRef = useRef(false);
   const activeRef = useRef(active);
   const sessionHandleRef = useRef('');
@@ -909,8 +910,12 @@ export default function LiveComputerOperator({
   }
 
   useEffect(() => {
-    if (!launch?.id || !screenReady || active || startingRef.current) return;
-    void startLiveSession(String(launch.event?.audioBase64 || ''));
+    if (!shouldStartLiveLaunch(launch?.id, lastStartedLaunchRef.current, screenReady, active, startingRef.current)) return;
+    // A failed first connection must not cause the same wake event to relaunch
+    // forever when active flips back to false. New wakes get a new ID; manual
+    // Start talking remains available for an explicit retry.
+    lastStartedLaunchRef.current = launch!.id;
+    void startLiveSession(String(launch?.event?.audioBase64 || ''));
   }, [launch?.id, screenReady, active]);
 
   useEffect(() => {
