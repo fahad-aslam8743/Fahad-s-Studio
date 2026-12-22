@@ -1,7 +1,7 @@
 'use client';
 
 import {mapScreenshotPointToScreen} from '../lib/screen-coordinates.ts';
-import {createLiveAudioMessage, createLiveVideoMessage, DEFAULT_GEMINI_LIVE_MODEL, isLiveStopCommand, readLiveTranscriptions, shouldStartLiveLaunch} from '../lib/gemini-live-protocol.ts';
+import {createLiveAudioMessage, createLiveVideoMessage, DEFAULT_GEMINI_LIVE_MODEL, LIVE_FUNCTION_CALL_BEHAVIOR, isLiveStopCommand, readLiveTranscriptions, shouldStartLiveLaunch} from '../lib/gemini-live-protocol.ts';
 
 import {useEffect, useRef, useState} from 'react';
 
@@ -801,6 +801,7 @@ export default function LiveComputerOperator({
           tools: [{
             functionDeclarations: [{
               name: 'computer_action',
+              behavior: LIVE_FUNCTION_CALL_BEHAVIOR,
               description: 'Execute one approved local JARVIS Windows or browser tool. Use the exact tool name from APPROVED LOCAL TOOLS and put its arguments as a JSON object string.',
               parameters: {
                 type: 'OBJECT',
