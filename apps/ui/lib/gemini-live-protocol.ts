@@ -1,6 +1,8 @@
 export const DEFAULT_GEMINI_LIVE_MODEL = 'models/gemini-4-live';
 export const LIVE_AUDIO_MIME_TYPE = 'audio/pcm;rate=16000';
 export const LIVE_VIDEO_MIME_TYPE = 'image/jpeg';
+// JARVIS executes exactly one native action at a time and waits for its result.
+export const LIVE_FUNCTION_CALL_BEHAVIOR = 'BLOCKING' as const;
 
 export function createLiveAudioMessage(data: string) {
   if (typeof data !== 'string' || !data) throw new TypeError('Live audio payload must be a non-empty base64 string.');
