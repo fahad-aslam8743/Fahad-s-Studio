@@ -983,7 +983,9 @@ export default function LiveComputerOperator({
       }
     } finally {
       activeToolCallRef.current = false;
-      if (isCurrent()) setWorking(false);
+      // The old approval owns the serial gate until its promise settles, so it
+      // is safe to clear the shared spinner even if the socket was replaced.
+      setWorking(false);
     }
   }
 
