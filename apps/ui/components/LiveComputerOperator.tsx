@@ -1,7 +1,7 @@
 'use client';
 
 import {mapScreenshotPointToScreen} from '../lib/screen-coordinates.ts';
-import {createLiveAudioMessage, createLiveVideoMessage, DEFAULT_GEMINI_LIVE_MODEL, LIVE_FUNCTION_CALL_BEHAVIOR, isLiveStopCommand, readLiveTranscriptions, shouldStartLiveLaunch} from '../lib/gemini-live-protocol.ts';
+import {createLiveAudioMessage, createLiveVideoMessage, DEFAULT_GEMINI_LIVE_MODEL, LIVE_FUNCTION_CALL_BEHAVIOR, isLiveSessionCurrent, isLiveStopCommand, readLiveTranscriptions, shouldStartLiveLaunch} from '../lib/gemini-live-protocol.ts';
 
 import {useEffect, useRef, useState} from 'react';
 
