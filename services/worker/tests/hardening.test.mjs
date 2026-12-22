@@ -179,7 +179,14 @@ test('scheduler list and due-task endpoints fail closed when database is missing
 });
 
 
-test('live model defaults to the supported legacy model and validates explicit overrides', () => {\n  assert.equal(resolveLiveModel({}), 'models/gemini-4-live');\n  assert.equal(resolveLiveModel({JARVIS_LIVE_MODEL: 'models/gemini-live-1'}), 'models/gemini-live-1');\n  assert.equal(resolveLiveModel({JARVIS_LIVE_MODEL: 'gemini-live-1'}), 'models/gemini-live-1');\n  assert.equal(resolveLiveModel({JARVIS_LIVE_MODEL: 'https://attacker.example'}), 'models/gemini-4-live');\n});\n\ntest('live tickets are signed, scoped, and bound to their app origin', async () => {
+test('live model defaults to the supported legacy model and validates explicit overrides', () => {
+  assert.equal(resolveLiveModel({}), 'models/gemini-4-live');
+  assert.equal(resolveLiveModel({JARVIS_LIVE_MODEL: 'models/gemini-live-1'}), 'models/gemini-live-1');
+  assert.equal(resolveLiveModel({JARVIS_LIVE_MODEL: 'gemini-live-1'}), 'models/gemini-live-1');
+  assert.equal(resolveLiveModel({JARVIS_LIVE_MODEL: 'https://attacker.example'}), 'models/gemini-4-live');
+});
+
+test('live tickets are signed, scoped, and bound to their app origin', async () => {
   const now = 1_800_000_000_000;
   const ticket = await createLiveTicket(baseEnv, 'jarvis://studio', 'owner', 45, now);
   const claims = await verifyLiveTicket(baseEnv, ticket, now + 1000);
