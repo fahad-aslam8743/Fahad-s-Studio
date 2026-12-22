@@ -32,6 +32,14 @@ async function liveSigningKey(env){
  if(typeof env.APP_TOKEN!=='string'||env.APP_TOKEN.length<24)throw new Error('Live session signing is not configured');
  return crypto.subtle.importKey('raw',liveEncoder.encode(env.APP_TOKEN),{name:'HMAC',hash:'SHA-256'},false,['sign','verify']);
 }
+export const DEFAULT_LIVE_MODEL = 'models/gemini-4-live';
+
+export function resolveLiveModel(env = {}) {
+ const configured=String(env.JARVIS_LIVE_MODEL||DEFAULT_LIVE_MODEL).trim();
+ const normalized=configured.startsWith('models/')?configured:'models/'+configured;
+ return /^models\/[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(normalized)?normalized:DEFAULT_LIVE_MODEL;
+}
+
 export async function createLiveTicket(env,origin,subject='owner',ttlSeconds=45,now=Date.now()){
  const issued=Math.floor(now/1000),claims={iss:'jarvis-live',scope:'desktop-live',sub:String(subject).slice(0,120),origin:String(origin||'').slice(0,256),iat:issued,exp:issued+Math.max(15,Math.min(60,Math.floor(ttlSeconds))),jti:crypto.randomUUID()};
  const body=liveBase64Url(liveEncoder.encode(JSON.stringify(claims)));
@@ -881,7 +889,7 @@ try{
   if(!owner)return json({error:'Live desktop control is available only to the owner desktop session'},403,origin);
   try{
    const ticket=await createLiveTicket(env,origin,'owner',45);
-   return json({ticket,expiresInSeconds:45,websocketPath:'/live/socket',model:'models/gemini-3.8-live'},200,origin);
+   return json({ticket,expiresInSeconds:45,websocketPath:'/live/socket',model:resolveLiveModel(env)},200,origin);
   }catch(error){return json({error:'Could not prepare a secure live session',detail:safeProviderMessage(error?.message||'Configuration error')},503,origin);}
  }
  const deviceResult=await handleDeviceRoute(request,env,url,owner,paired);
